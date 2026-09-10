@@ -1,0 +1,45 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Testes e cobertura
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+
+# Ambiente e segredos
+.env
+.env.local
+*.pem
+
+# Artefatos de ML (nunca versionados — podem conter dados derivados)
+*.pkl
+*.joblib
+*.h5
+*.onnx
+data/
+artifacts/
+mlruns/
+
+# Ferramentas locais / IDE
+.claude/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+.DS_Store
