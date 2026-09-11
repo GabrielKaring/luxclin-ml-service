@@ -100,9 +100,10 @@ separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separ
 Hoje o serviço não busca dado em lugar nenhum: a única rota é o `/health`, que devolve metadados do
 próprio processo. Não existe cliente HTTP, nem chamada à feature store, nem camada de acesso a dado.
 
-Onde essa chamada poderá viver, e por que ela não pode ficar solta dentro da camada de serviço, é
-decisão que **ainda não está registrada** e pertence a um ADR, não a este documento. Aqui só entra
-o que existe; o que ainda não foi escrito é gênero de ADR.
+O ADR [`0002`](../adr/0002-acesso-a-dado-externo-isolado-em-gateway.md) decide o que fazer quando ela
+existir: uma quinta camada, `app/gateways/`, com contrato em `Protocol`, e serviço sem I/O. **A pasta
+não existe hoje**, e por isso não aparece na lista acima: este documento descreve o que existe, e
+passa a descrever o gateway no dia em que a primeira história de dado o criar.
 
 ## A sequência de uma feature nova
 

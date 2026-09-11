@@ -44,7 +44,13 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Estratégia de testes e cobertura | [04-testes-pytest.md](docs/arquitetura/04-testes-pytest.md) |
 | LGPD: o que nunca entra em log | [05-lgpd-e-logs.md](docs/arquitetura/05-lgpd-e-logs.md) |
 | Containerização e build reprodutível | [06-containerizacao.md](docs/arquitetura/06-containerizacao.md) |
-| Serviço separado do monólito: fronteiras, multi-tenant, LGPD, deploy | [ADR 0001](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
+| Decisões de arquitetura, todas | [docs/adr/](docs/adr/README.md) |
+| Fronteira do serviço: sem banco do Laravel, deploy próprio | [ADR 0001](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
+| Onde a chamada à feature store pode viver | [ADR 0002](docs/adr/0002-acesso-a-dado-externo-isolado-em-gateway.md) |
+| Identidade de um resultado: `model_version`, `feature_version`, `feature_date` | [ADR 0003](docs/adr/0003-reprodutibilidade-de-treino-e-inferencia.md) |
+| Validação temporal e proibição de vazamento | [ADR 0004](docs/adr/0004-validacao-temporal-sem-vazamento.md) |
+| Os três eixos de identidade na resposta e no log | [ADR 0005](docs/adr/0005-rastreabilidade-de-modelo.md) |
+| Métrica de aceite declarada antes do treino | [ADR 0006](docs/adr/0006-metrica-de-aceite-antes-do-treino.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.
@@ -124,10 +130,12 @@ derruba o serviço inteiro.
 dentro do teste, sem chave de Jira (`LUX-xxx`) e sem rótulo de CA/RN no código: o código sobrevive ao
 card. Toda dependência externa é double; a suíte não toca a rede. Quem escreve teste é o `qa-tester`.
 
-**Modelos de ML.** Seed fixa e resultado reproduzível para a mesma entrada e a mesma `feature_date`.
-Split sempre temporal, nunca aleatório em dado com tempo, e nenhuma feature posterior ao alvo.
-`model_version` na resposta e no log de toda inferência. Nenhum modelo entra sem métrica de aceite
-declarada e um baseline burro para comparar. Artefato de modelo nunca é versionado no git.
+**Modelos de ML.** Semente fixa e resultado reproduzível para a mesma entrada, a mesma
+`feature_date` e o mesmo `feature_version`. Split sempre temporal, nunca aleatório em dado com
+tempo, e nenhuma feature posterior ao alvo. Toda inferência devolve e loga os três eixos de
+identidade (`model_version`, `feature_version`, `feature_date`). Nenhum modelo entra sem métrica de
+aceite declarada antes do treino e um baseline burro para comparar. Artefato de modelo nunca é
+versionado no git. O detalhe de cada uma está nos ADRs 0003 a 0006.
 
 **Idioma.** Código e identificadores em inglês; prosa em pt-BR: docstring, nome de teste, mensagem
 de commit, documentação e comunicação com o desenvolvedor.
