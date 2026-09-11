@@ -1,1 +1,77 @@
 # luxclin-ml-service
+
+Microsserviço de **análise preditiva** da LuxClin. Serve os modelos de ML em
+FastAPI, isolado do monólito Laravel e com deploy próprio.
+
+## Stack
+
+- Python 3.12+ · FastAPI · Uvicorn
+- Poetry para dependências e empacotamento
+- Docker / Docker Compose
+
+## Estrutura
+
+```
+app/
+  api/routes/    # rotas HTTP (camada de entrega)
+  core/          # configuração e dependências transversais (multi-tenant)
+  services/      # regras de aplicação
+  models/        # schemas Pydantic e, adiante, modelos de ML
+docs/adr/        # decisões de arquitetura versionadas
+tests/           # testes automatizados
+```
+
+## Setup local
+
+```bash
+poetry install
+cp .env.example .env
+poetry run uvicorn app.main:app --reload --port 8001
+```
+
+O serviço sobe em `http://localhost:8001`. Documentação interativa em `/docs`.
+
+## Rodando com Docker
+
+```bash
+docker compose up --build
+curl http://localhost:8001/health
+```
+
+Resposta esperada (HTTP 200):
+
+```json
+{
+  "status": "ok",
+  "service": "luxclin-ml-service",
+  "version": "0.1.0",
+  "environment": "local"
+}
+```
+
+## Testes
+
+```bash
+poetry run pytest
+```
+
+## Configuração
+
+Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
+| `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
+
+## Fronteiras do serviço
+
+- Não acessa o banco transacional do Laravel; consome dados pela feature store /
+  API interna.
+- Toda rota de negócio exige o header `X-Tenant-Id` — nenhum dado cruza a
+  fronteira de uma clínica.
+- Nenhum dado sensível ou PII é versionado ou registrado em log.
+- Deploy independente do backend Laravel.
+
+Detalhes e alternativas avaliadas em
+[`docs/adr/0001-servico-de-ml-em-repositorio-separado.md`](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
