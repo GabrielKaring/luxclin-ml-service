@@ -32,12 +32,19 @@ confira com `poetry check --lock`, senão o build do container e a máquina do d
 
 ## Documentação
 
-O **porquê** de cada decisão está nos ADRs em [`docs/adr/`](docs/adr/). Em divergência entre a
-documentação e o código, **o código na `develop` vence** e a documentação é corrigida.
+O **porquê** de cada decisão, com os detalhes, está em
+[`docs/arquitetura/`](docs/arquitetura/README.md). Em divergência entre a documentação e o código,
+**o código na `develop` vence** e a documentação é corrigida.
 
 | Assunto | Documento |
 |---|---|
-| Serviço separado do monólito: fronteiras, multi-tenant, LGPD, deploy | [0001-servico-de-ml-em-repositorio-separado.md](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
+| Camadas: rota, serviço, schema | [01-camadas.md](docs/arquitetura/01-camadas.md) |
+| Isolamento multi-tenant e o que ele ainda não protege | [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md) |
+| Configuração, `Settings` e variáveis `ML_` | [03-configuracao.md](docs/arquitetura/03-configuracao.md) |
+| Estratégia de testes e cobertura | [04-testes-pytest.md](docs/arquitetura/04-testes-pytest.md) |
+| LGPD: o que nunca entra em log | [05-lgpd-e-logs.md](docs/arquitetura/05-lgpd-e-logs.md) |
+| Containerização e build reprodutível | [06-containerizacao.md](docs/arquitetura/06-containerizacao.md) |
+| Serviço separado do monólito: fronteiras, multi-tenant, LGPD, deploy | [ADR 0001](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.
