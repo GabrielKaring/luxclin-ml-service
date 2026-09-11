@@ -14,9 +14,16 @@ poetry install                                      # dependências (resolve do 
 cp .env.example .env                                # variáveis locais
 poetry run uvicorn app.main:app --reload --port 8001 # servidor de desenvolvimento
 poetry run pytest                                   # suíte
+poetry run pytest --cov                             # suíte + cobertura (gate de 85%)
+poetry run ruff check . && poetry run ruff format --check .
+poetry run mypy                                     # type-check estrito de app/ e tests/
 docker compose up --build                           # serviço no container, porta 8001
 docker compose down -v                              # derruba
 ```
+
+`pytest` puro roda rápido e sem cobertura, para iterar. O veredito de cobertura sai do
+`pytest --cov`, que é o comando com o gate de 85% e o que o CI deve chamar: colocar `--cov` no
+`addopts` faria toda execução parcial (`pytest tests/test_health.py`) reprovar por cobertura baixa.
 
 O Poetry pode não estar instalado no host. Nesse caso rode pelo container
 (`docker compose run --rm ml-service pytest`) e diga qual runner usou ao reportar resultado de

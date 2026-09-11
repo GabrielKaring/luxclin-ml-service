@@ -52,7 +52,16 @@ Resposta esperada (HTTP 200):
 ## Testes
 
 ```bash
-poetry run pytest
+poetry run pytest         # suíte
+poetry run pytest --cov   # suíte com relatório de cobertura (mínimo de 85%)
+```
+
+## Qualidade
+
+```bash
+poetry run ruff check .          # lint
+poetry run ruff format .         # formatação
+poetry run mypy                  # type-check estrito
 ```
 
 ## Configuração
