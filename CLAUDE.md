@@ -1,0 +1,123 @@
+# LuxClin ML Service
+
+Microsserviço de **análise preditiva** da LuxClin. Serve os modelos de ML em FastAPI, isolado do
+monólito Laravel, com deploy próprio e sem acesso ao banco transacional: os dados chegam pela
+feature store / API interna.
+
+Stack: Python 3.11+ (imagem `python:3.12-slim`), FastAPI, Uvicorn, Pydantic v2 e pydantic-settings,
+Poetry, Docker, pytest.
+
+## Comandos
+
+```bash
+poetry install                                      # dependências (resolve do poetry.lock)
+cp .env.example .env                                # variáveis locais
+poetry run uvicorn app.main:app --reload --port 8001 # servidor de desenvolvimento
+poetry run pytest                                   # suíte
+docker compose up --build                           # serviço no container, porta 8001
+docker compose down -v                              # derruba
+```
+
+O Poetry pode não estar instalado no host. Nesse caso rode pelo container
+(`docker compose run --rm ml-service pytest`) e diga qual runner usou ao reportar resultado de
+suíte. O `poetry.lock` é versionado: ao mexer em dependência, atualize o lock no **mesmo commit** e
+confira com `poetry check --lock`, senão o build do container e a máquina do dev divergem.
+
+## Documentação
+
+O **porquê** de cada decisão está nos ADRs em [`docs/adr/`](docs/adr/). Em divergência entre a
+documentação e o código, **o código na `develop` vence** e a documentação é corrigida.
+
+| Assunto | Documento |
+|---|---|
+| Serviço separado do monólito: fronteiras, multi-tenant, LGPD, deploy | [0001-servico-de-ml-em-repositorio-separado.md](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
+| Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
+
+Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.
+Decisão que **precede** o código vira ADR: ADR pode falar do que ainda não foi escrito sem mentir,
+documento descritivo não.
+
+## Ritual assistido (trava de review/QA)
+
+Toda tarefa de desenvolvimento não trivial passa por um ritual com trava, aplicada por um **Stop hook**
+(`.claude/scripts/dev-gate.sh`). O `.claude/` **não é versionado** neste repositório: comandos, agentes,
+scripts e o `dev-workflow.md` vivem na máquina de quem desenvolve. O que segue abaixo é o contrato do
+ritual, e vale mesmo para quem não tiver o `.claude/` instalado.
+
+- **Antes da primeira edição de código de produção**, incluindo ao sair do modo plano com plano
+  aprovado, **pergunte ao desenvolvedor**, em pt-BR, se a tarefa passa pelo ritual (`/implement`) ou
+  não. Plano aprovado **não** inicia o ritual sozinho.
+- **Comandos**: `/implement` → `/review` → `/fix` → `/qa` → `/done`.
+- **Quebre toda tarefa em checkpoints pequenos.** A lista numerada de checkpoints é apresentada ao
+  desenvolvedor e **ele aprova antes de qualquer código ser escrito**. Um checkpoint entrega uma
+  coisa coesa, revisável e commitável sozinha.
+- **Cada checkpoint para para a revisão visual do diff.** Com `review_pass` e `qa_pass` verdes, o
+  agente entrega a **mensagem de commit sugerida** acompanhada de um **resumo de 1 a 2 frases** do que
+  aquele checkpoint fez, para o desenvolvedor entender o diff de relance. Então **para e devolve o
+  turno**. O próximo checkpoint só começa com o aval explícito dele.
+- **Formato da mensagem de commit**, o mesmo dos outros repos LuxClin:
+  `tipo(escopo): frase em pt-BR descrevendo o efeito` — minúscula depois dos dois-pontos, sem ponto
+  final, escopo em pt-BR (o domínio ou a área tocada). Tipos em uso no projeto: `feat`, `fix`, `test`,
+  `refactor`, `docs`, `chore`, `ci`, `security`. A linha de assunto costuma bastar; corpo só quando
+  carrega algo que o assunto não carrega (uma decisão não óbvia, um efeito colateral). Sem listar
+  arquivo por arquivo, sem recitar CA.
+- **Papéis**: o Main Agent implementa **só código de produção**; o `qa-tester` **escreve e roda os
+  testes**; o `code-reviewer` revisa (read-only); o **humano revisa o diff e commita cada checkpoint
+  na mão**. O agente **nunca roda git**, nem `git add`. Commit não leva `Co-Authored-By` nem rodapé
+  de IA. Base: `develop`.
+- **Tag de status obrigatória**: enquanto a tarefa estiver ativa (de `/implement` até `/done`), **toda**
+  mensagem que devolve o turno ao humano termina com exatamente uma tag, em linha própria:
+  - `STATUS: PRONTO` — declara a tarefa concluída. Emitida **só** pelo `/done`, com os dois gates verdes.
+  - `STATUS: EM_ANDAMENTO` — qualquer outra parada (pergunta, pedido de commit, pausa no meio).
+- As tags são literais, nunca traduzidas. A comunicação com o desenvolvedor é sempre em pt-BR.
+
+## Regras obrigatórias
+
+Estas valem para todo arquivo novo.
+
+**Fronteira de dados.** O serviço **não** acessa o banco transacional do Laravel. Todo dado entra
+pela feature store / API interna, endereçada por `ML_FEATURE_STORE_URL`. Driver de banco transacional
+no `pyproject.toml` é quebra de fronteira, não detalhe de implementação.
+
+**Multi-tenant.** Toda rota de negócio depende de `require_tenant_id` (`app/core/tenancy.py`, header
+`X-Tenant-Id`), e toda consulta à feature store carrega o `tenant_id`. Rota de negócio sem essa
+dependência vaza dado entre clínicas. O `/health` é a única rota legitimamente sem tenant: ele
+devolve metadados do processo e nada mais.
+
+**LGPD.** Nenhum PII (nome, CPF, telefone, e-mail, foto, prontuário) é persistido no repositório,
+devolvido em resposta que não precisa dele, ou escrito em log. Corpo de requisição nunca é logado
+por inteiro. Identificador interno e `tenant_id` podem ir para o log; dado de paciente não. O
+`.gitignore` bloqueia `data/`, `artifacts/`, `mlruns/` e artefatos de modelo.
+
+**Camadas.** Rota (`app/api/routes/`) valida entrada, declara `response_model` e delega. Regra de
+aplicação vive em `app/services/`. Schema Pydantic em `app/models/`. Dependência transversal em
+`app/core/`, injetada por `Depends`. A camada de serviço **não importa FastAPI**: nada de `Request`
+nem `HTTPException` nela, para que seja testável sem HTTP.
+
+**Configuração.** Só por `Settings` (`app/core/config.py`), prefixo `ML_`. Nunca `os.environ`
+espalhado pelo código, nunca segredo hardcoded. Variável nova entra também no `.env.example`.
+
+**Tipagem.** Type hint explícito em toda função. `mypy` estrito; `Any` só com motivo escrito.
+
+**`async` só com I/O assíncrono de verdade.** Função síncrona pesada dentro de rota `async` bloqueia
+o event loop.
+
+**Chamada externa sempre com timeout** e tratamento de falha. Sem timeout, uma feature store lenta
+derruba o serviço inteiro.
+
+**Testes.** `pytest`. Nome do teste em pt-BR descrevendo o comportamento
+(`test_rejeita_requisicao_sem_tenant`), porque é o nome que aparece quando ele falha. Sem comentário
+dentro do teste, sem chave de Jira (`LUX-xxx`) e sem rótulo de CA/RN no código: o código sobrevive ao
+card. Toda dependência externa é double; a suíte não toca a rede. Quem escreve teste é o `qa-tester`.
+
+**Modelos de ML.** Seed fixa e resultado reproduzível para a mesma entrada e a mesma `feature_date`.
+Split sempre temporal, nunca aleatório em dado com tempo, e nenhuma feature posterior ao alvo.
+`model_version` na resposta e no log de toda inferência. Nenhum modelo entra sem métrica de aceite
+declarada e um baseline burro para comparar. Artefato de modelo nunca é versionado no git.
+
+**Idioma.** Código e identificadores em inglês; prosa em pt-BR: docstring, nome de teste, mensagem
+de commit, documentação e comunicação com o desenvolvedor.
+
+**Comentário só explica o que o código não consegue dizer.** Nada de comentário narrando a linha
+seguinte, e nenhum rastro de delegação (chave de task, CA, review, checkpoint) no fonte. A
+rastreabilidade fica no nome da branch e na mensagem de commit.

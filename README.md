@@ -5,7 +5,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 
 ## Stack
 
-- Python 3.12+ · FastAPI · Uvicorn
+- Python 3.11+ · FastAPI · Uvicorn
 - Poetry para dependências e empacotamento
 - Docker / Docker Compose
 
