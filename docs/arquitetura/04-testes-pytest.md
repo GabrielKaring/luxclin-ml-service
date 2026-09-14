@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Vinte e seis casos em `tests/`, rodando com `pytest`:
+Trinta e um casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -17,6 +17,10 @@ Vinte e seis casos em `tests/`, rodando com `pytest`:
   quando ele falta, o descarte do valor fora do formato aceito, o mesmo para o `tenant_id`, a
   precedência de um `extra=` explícito sobre o filtro, o passthrough de scope que não é HTTP e o
   reset no caminho de exceção.
+
+- `tests/test_metrics.py` cobre o `/metrics`: os metadados vindos do `Settings`, o corpo com os
+  quatro campos e nada além deles, o `uptime_seconds` crescente e a resposta `200` sem header de
+  tenant.
 
 Dois casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
 distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o

@@ -110,8 +110,8 @@ no `pyproject.toml` é quebra de fronteira, não detalhe de implementação.
 
 **Multi-tenant.** Toda rota de negócio depende de `require_tenant_id` (`app/core/tenancy.py`, header
 `X-Tenant-Id`), e toda consulta à feature store carrega o `tenant_id`. Rota de negócio sem essa
-dependência vaza dado entre clínicas. O `/health` é a única rota legitimamente sem tenant: ele
-devolve metadados do processo e nada mais.
+dependência vaza dado entre clínicas. As rotas de processo são a única exceção legítima, hoje
+`/health` e `/metrics`: elas devolvem metadados do próprio serviço e nada indexado por clínica.
 
 **LGPD.** Nenhum PII (nome, CPF, telefone, e-mail, foto, prontuário) é persistido no repositório,
 devolvido em resposta que não precisa dele, ou escrito em log. Corpo de requisição nunca é logado

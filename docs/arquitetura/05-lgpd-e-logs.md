@@ -33,9 +33,10 @@ individual. Versionar artefato é versionar dado de paciente por via indireta.
 
 **O `/health`** devolve apenas metadados do processo: `status`, `service`, `version`, `environment`
 (`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e a docstring da função
-registra esse limite de propósito.
+registra esse limite de propósito. O `/metrics` (`app/services/metrics_service.py`) tem a mesma
+propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por clínica.
 
-**O `response_model`**, declarado hoje na única rota que existe, impede que um campo a mais no
+**O `response_model`**, declarado nas duas rotas que existem, impede que um campo a mais no
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale
 para toda rota nova.
 

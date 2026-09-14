@@ -17,6 +17,6 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0005 | [Rastreabilidade de modelo](0005-rastreabilidade-de-modelo.md) | Os três eixos na resposta e no log |
 | 0006 | [Métrica de aceite declarada antes do treino](0006-metrica-de-aceite-antes-do-treino.md) | Corte definido antes, sempre contra baseline |
 
-Os ADRs 0002 a 0006 decidem sobre código que **ainda não existe**: hoje o serviço tem uma única
-rota, o `/health`, e nenhum modelo. Eles valem como contrato para as histórias de ML que vierem, e é
-contra eles que o review vai cobrar.
+Os ADRs 0002 a 0006 decidem sobre código que **ainda não existe**: hoje o serviço tem duas rotas
+de processo, `/health` e `/metrics`, e nenhum modelo. Eles valem como contrato para as histórias de
+ML que vierem, e é contra eles que o review vai cobrar.

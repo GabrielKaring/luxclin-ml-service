@@ -30,9 +30,10 @@ precisa dela.**
 ## O que isso ainda não protege
 
 Sendo honesto sobre o estado atual: a garantia é **estrutural**, não aplicada. Não existe hoje
-nenhuma rota de negócio no serviço. A única rota é o `/health`
-(`app/api/routes/health.py`), que legitimamente **não** exige tenant: ela devolve status, nome,
-versão e ambiente do processo, e nada mais. Um health check que exigisse credencial de clínica não
+nenhuma rota de negócio no serviço. As duas rotas que existem, `/health`
+(`app/api/routes/health.py`) e `/metrics` (`app/api/routes/metrics.py`), legitimamente **não**
+exigem tenant: ambas falam do processo, devolvendo status, nome, versão, ambiente e tempo de
+vida, e nada mais. Um health check que exigisse credencial de clínica não
 serviria para o orquestrador verificar se o container subiu.
 
 Ou seja, `require_tenant_id` está escrito e testado, mas ainda não guarda nenhuma porta. A primeira
@@ -47,8 +48,8 @@ o valor cru, sem validar, e o publica mesmo numa requisição que a dependência
 `require_tenant_id`, que é quem valida. É por isso que o acessor do tenant em
 `app/core/request_context.py` é privado: sem API pública, não há o que usar errado.
 
-O `/health` é a única exceção prevista. Qualquer rota nova que não dependa de `require_tenant_id`
-deve justificar por escrito por que não depende, no próprio PR.
+O `/health` e o `/metrics` são as únicas exceções previstas. Qualquer rota nova que não dependa
+de `require_tenant_id` deve justificar por escrito por que não depende, no próprio PR.
 
 ## O que já está coberto por teste
 

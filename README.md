@@ -71,6 +71,17 @@ para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --
 `poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
 de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
 
+## Rotas
+
+| Rota | Tenant | O que devolve |
+| --- | --- | --- |
+| `GET /health` | não exige | `status`, `service`, `version` e `environment` |
+| `GET /metrics` | não exige | identidade do serviço e `uptime_seconds` do processo |
+
+As duas são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam do
+serviço, não de dado de clínica. Toda rota de negócio, quando existir, depende da dependência de
+tenant, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
 ## Contexto de requisição
 
 Toda resposta traz o header `X-Request-Id`, com uma exceção conhecida: o erro não tratado (`500`)
