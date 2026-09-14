@@ -1,22 +1,21 @@
+import asyncio
 import io
-import json
-import logging
-from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 
 from app.core.config import Settings
 from app.core.errors import GENERIC_ERROR_DETAIL, ErrorHandlingMiddleware
-from app.core.logging import JsonLogFormatter
 from app.core.middleware import RequestContextMiddleware
-from app.core.request_context import REQUEST_ID_HEADER, RequestContextFilter
+from app.core.request_context import REQUEST_ID_HEADER
 from app.main import app as real_app
+from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 SEGREDO_NA_EXCECAO = "senha-do-banco-super-secreta-9f8e7d"
 
-_logger_de_erros = logging.getLogger("app.core.errors")
+_NOME_LOGGER_DE_ERROS = "app.core.errors"
 
 
 def _montar_app(settings: Settings) -> FastAPI:
@@ -44,25 +43,9 @@ def cliente_producao() -> TestClient:
 
 
 @pytest.fixture
-def logger_de_erros_capturado() -> Iterator[io.StringIO]:
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonLogFormatter())
-    handler.addFilter(RequestContextFilter())
-
-    _logger_de_erros.propagate = False
-    _logger_de_erros.handlers = [handler]
-    _logger_de_erros.setLevel(logging.INFO)
-
-    yield stream
-
-    _logger_de_erros.handlers = []
-    _logger_de_erros.propagate = True
-
-
-def _ultima_linha(stream: io.StringIO) -> dict[str, object]:
-    linhas = [linha for linha in stream.getvalue().splitlines() if linha]
-    return dict(json.loads(linhas[-1]))
+def logger_de_erros_capturado(fabrica_logger_json_capturado: CapturaDeLogger) -> io.StringIO:
+    _, stream = fabrica_logger_json_capturado(_NOME_LOGGER_DE_ERROS, com_filtro_de_contexto=True)
+    return stream
 
 
 def test_500_ecoa_o_request_id_enviado_pelo_cliente(cliente_producao: TestClient) -> None:
@@ -106,7 +89,7 @@ def test_log_do_erro_carrega_request_id_e_exception_do_mesmo_cliente(
 ) -> None:
     response = cliente_producao.get("/explode", headers={REQUEST_ID_HEADER: "req-para-log"})
 
-    payload = _ultima_linha(logger_de_erros_capturado)
+    payload = ultima_linha_json(logger_de_erros_capturado.getvalue())
     assert payload["request_id"] == response.headers[REQUEST_ID_HEADER] == "req-para-log"
     assert "RuntimeError" in str(payload["exception"])
 
@@ -116,12 +99,35 @@ def test_middleware_de_erro_esta_registrado_no_app_real() -> None:
         raise RuntimeError("falha proposital do teste de wiring")
 
     real_app.add_api_route("/__teste_wiring_erro", _rota_instavel, methods=["GET"])
-    client_real = TestClient(real_app, raise_server_exceptions=False)
+    try:
+        client_real = TestClient(real_app, raise_server_exceptions=False)
 
-    response = client_real.get(
-        "/__teste_wiring_erro", headers={REQUEST_ID_HEADER: "req-wiring-erro"}
-    )
+        response = client_real.get(
+            "/__teste_wiring_erro", headers={REQUEST_ID_HEADER: "req-wiring-erro"}
+        )
 
-    assert response.status_code == 500
-    assert response.headers[REQUEST_ID_HEADER] == "req-wiring-erro"
-    assert response.json()["detail"] == GENERIC_ERROR_DETAIL
+        assert response.status_code == 500
+        assert response.headers[REQUEST_ID_HEADER] == "req-wiring-erro"
+        assert response.json()["detail"] == GENERIC_ERROR_DETAIL
+    finally:
+        real_app.router.routes = [
+            rota
+            for rota in real_app.router.routes
+            if getattr(rota, "path", None) != "/__teste_wiring_erro"
+        ]
+
+
+def test_middleware_de_erro_nao_intercepta_excecao_em_scope_que_nao_e_http() -> None:
+    async def app_interno(scope: Scope, receive: Receive, send: Send) -> None:
+        raise RuntimeError("falha em escopo nao http")
+
+    async def receive_vazio() -> Message:
+        return {"type": "lifespan.startup"}
+
+    async def send_vazio(message: Message) -> None:
+        return None
+
+    middleware = ErrorHandlingMiddleware(app_interno, settings=Settings(environment="production"))
+
+    with pytest.raises(RuntimeError, match="falha em escopo nao http"):
+        asyncio.run(middleware({"type": "lifespan"}, receive_vazio, send_vazio))

@@ -4,7 +4,9 @@ from contextvars import ContextVar, Token
 
 REQUEST_ID_HEADER = "X-Request-Id"
 
-_SAFE_CONTEXT_VALUE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Sem âncoras, porque a checagem é `fullmatch`: com `^...$`, o `$` casaria
+# também logo antes de um "\n" final e deixaria passar valor com quebra de linha.
+_SAFE_CONTEXT_VALUE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 _tenant_id: ContextVar[str | None] = ContextVar("tenant_id", default=None)
@@ -15,7 +17,7 @@ RequestContextTokens = tuple[Token[str | None], Token[str | None]]
 
 def sanitize_context_value(value: str | None) -> str | None:
     """Devolve o valor recebido quando ele é seguro para logar, ou `None`."""
-    if value is None or not _SAFE_CONTEXT_VALUE.match(value):
+    if value is None or not _SAFE_CONTEXT_VALUE.fullmatch(value):
         return None
     return value
 

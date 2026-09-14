@@ -1,48 +1,32 @@
 import asyncio
 import io
-import json
 import logging
 import uuid
-from collections.abc import Iterator
 
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 
-from app.core.logging import JsonLogFormatter
 from app.core.middleware import RequestContextMiddleware
 from app.core.request_context import (
     REQUEST_ID_HEADER,
-    RequestContextFilter,
     bind_request_context,
     reset_request_context,
+    sanitize_context_value,
 )
 from app.core.tenancy import TENANT_HEADER, require_tenant_id
 from app.main import app as real_app
+from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 _logger_de_teste = logging.getLogger("teste.request_context")
 
 
-def _ultima_linha(stream: io.StringIO) -> dict[str, object]:
-    linhas = [linha for linha in stream.getvalue().splitlines() if linha]
-    return dict(json.loads(linhas[-1]))
-
-
 @pytest.fixture
-def logger_com_contexto() -> Iterator[tuple[logging.Logger, io.StringIO]]:
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonLogFormatter())
-    handler.addFilter(RequestContextFilter())
-
-    _logger_de_teste.setLevel(logging.INFO)
-    _logger_de_teste.propagate = False
-    _logger_de_teste.handlers = [handler]
-
-    yield _logger_de_teste, stream
-
-    _logger_de_teste.handlers = []
+def logger_com_contexto(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> tuple[logging.Logger, io.StringIO]:
+    return fabrica_logger_json_capturado(_logger_de_teste.name, com_filtro_de_contexto=True)
 
 
 app = FastAPI()
@@ -87,11 +71,8 @@ def test_gera_request_id_quando_header_ausente() -> None:
     assert uuid.UUID(response.headers[REQUEST_ID_HEADER])
 
 
-@pytest.mark.parametrize(
-    "valor_invalido",
-    ["a" * 65, "", 'valor com "aspas" e espaco raro!'],
-)
-def test_descarta_request_id_fora_do_formato_e_gera_novo(valor_invalido: str) -> None:
+def test_descarta_request_id_fora_do_formato_e_gera_novo() -> None:
+    valor_invalido = "a" * 65
     response = client.get("/eco", headers={REQUEST_ID_HEADER: valor_invalido})
 
     request_id_devolvido = response.headers[REQUEST_ID_HEADER]
@@ -107,7 +88,7 @@ def test_tenant_id_fora_do_formato_nao_aparece_no_log(
     response = client.get("/protegido", headers={TENANT_HEADER: "t" * 8000})
 
     assert response.status_code == 200
-    assert "tenant_id" not in _ultima_linha(stream)
+    assert "tenant_id" not in ultima_linha_json(stream.getvalue())
 
 
 def test_tenant_id_valido_chega_ao_log(
@@ -118,7 +99,7 @@ def test_tenant_id_valido_chega_ao_log(
     response = client.get("/protegido", headers={TENANT_HEADER: "clinica-42"})
 
     assert response.status_code == 200
-    assert _ultima_linha(stream)["tenant_id"] == "clinica-42"
+    assert ultima_linha_json(stream.getvalue())["tenant_id"] == "clinica-42"
 
 
 def test_contexto_nao_vaza_entre_requisicoes_consecutivas(
@@ -127,13 +108,13 @@ def test_contexto_nao_vaza_entre_requisicoes_consecutivas(
     _, stream = logger_com_contexto
 
     client.get("/protegido", headers={TENANT_HEADER: "clinica-a"})
-    tenant_da_primeira = _ultima_linha(stream)["tenant_id"]
+    tenant_da_primeira = ultima_linha_json(stream.getvalue())["tenant_id"]
 
     client.get("/protegido", headers={TENANT_HEADER: "clinica-b"})
-    tenant_da_segunda = _ultima_linha(stream)["tenant_id"]
+    tenant_da_segunda = ultima_linha_json(stream.getvalue())["tenant_id"]
 
     client.get("/eco")
-    payload_sem_tenant = _ultima_linha(stream)
+    payload_sem_tenant = ultima_linha_json(stream.getvalue())
 
     assert tenant_da_primeira == "clinica-a"
     assert tenant_da_segunda == "clinica-b"
@@ -149,7 +130,7 @@ def test_contexto_e_resetado_mesmo_quando_a_rota_lanca_excecao(
     assert response.status_code == 500
 
     client.get("/eco")
-    assert "tenant_id" not in _ultima_linha(stream)
+    assert "tenant_id" not in ultima_linha_json(stream.getvalue())
 
 
 def test_middleware_ignora_scope_que_nao_e_http() -> None:
@@ -182,7 +163,7 @@ def test_extra_explicito_tem_precedencia_sobre_contexto_do_filtro(
     finally:
         reset_request_context(tokens)
 
-    assert _ultima_linha(stream)["request_id"] == "request-do-extra"
+    assert ultima_linha_json(stream.getvalue())["request_id"] == "request-do-extra"
 
 
 def test_tenant_id_aparece_no_log_mesmo_quando_a_rota_rejeita_com_400(
@@ -193,7 +174,7 @@ def test_tenant_id_aparece_no_log_mesmo_quando_a_rota_rejeita_com_400(
     response = client.get("/rejeita-por-outro-motivo", headers={TENANT_HEADER: "clinica-rejeitada"})
 
     assert response.status_code == 400
-    assert _ultima_linha(stream)["tenant_id"] == "clinica-rejeitada"
+    assert ultima_linha_json(stream.getvalue())["tenant_id"] == "clinica-rejeitada"
 
 
 def test_middleware_esta_registrado_no_app_real() -> None:
@@ -202,3 +183,22 @@ def test_middleware_esta_registrado_no_app_real() -> None:
     response = client_real.get("/health", headers={REQUEST_ID_HEADER: "wiring-check"})
 
     assert response.headers[REQUEST_ID_HEADER] == "wiring-check"
+
+
+@pytest.mark.parametrize(
+    "valor_invalido",
+    [
+        "a" * 65,
+        "",
+        'valor com "aspas" e espaco raro!',
+        "abc\n",
+        "a" * 64 + "\n",
+        "abc\ndef",
+    ],
+)
+def test_sanitize_context_value_rejeita_valor_fora_do_formato(valor_invalido: str) -> None:
+    assert sanitize_context_value(valor_invalido) is None
+
+
+def test_sanitize_context_value_aceita_valor_dentro_do_formato() -> None:
+    assert sanitize_context_value("clinica-42") == "clinica-42"
