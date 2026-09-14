@@ -14,7 +14,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 ```
 app/
   api/routes/      # rotas HTTP (camada de entrega)
-  core/            # configuração e dependências transversais (multi-tenant)
+  core/            # configuração, multi-tenant, log, contexto e tratamento de erro
   services/        # regras de aplicação
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
@@ -66,6 +66,44 @@ poetry run ruff format --check .   # só verifica a formatação, sem reescrever
 poetry run mypy                    # type-check estrito
 ```
 
+O CI (`.github/workflows/ci.yml`) roda os comandos de **verificação** a cada push e pull request
+para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` e
+`poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
+de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
+
+Não há análise estática externa neste serviço, e isso é decisão registrada: veja o
+[ADR 0007](docs/adr/0007-sem-analise-estatica-externa.md).
+
+## Rotas
+
+| Rota | Tenant | Credencial | O que devolve |
+| --- | --- | --- | --- |
+| `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
+| `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
+
+As duas são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam do
+serviço, não de dado de clínica. Toda rota de negócio, quando existir, depende da dependência de
+tenant, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
+processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
+janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
+
+## Contexto de requisição
+
+Toda resposta traz o header `X-Request-Id`, inclusive a de erro. O serviço reaproveita o valor que
+o cliente enviar nesse header quando ele couber em `[A-Za-z0-9._-]` com até 64 caracteres, e gera um
+UUID no lugar quando não enviar ou quando o valor não couber. O mesmo id aparece em cada linha de
+log daquela requisição.
+
+## Erro não tratado
+
+Exceção que escapa de uma rota vira `500` com corpo genérico: `detail` e o `request_id` da
+requisição, que é o que liga a resposta do cliente à linha de log do servidor. O tipo e a mensagem
+da exceção só entram no corpo quando `ML_ENVIRONMENT=local`; em qualquer outro ambiente ficam
+apenas no log, porque contam ao chamador como o serviço é por dentro. O stack trace nunca vai para
+a resposta.
+
 ## Configuração
 
 Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
@@ -73,7 +111,9 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
+| `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
+| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
 
 ## Fronteiras do serviço
 

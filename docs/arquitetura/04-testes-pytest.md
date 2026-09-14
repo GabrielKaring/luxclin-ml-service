@@ -2,12 +2,48 @@
 
 ## O que a suíte é hoje
 
-Quatro casos em `tests/`, rodando com `pytest`:
+Sessenta e um casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
 - `tests/test_tenancy.py` cobre `require_tenant_id` nos dois caminhos: `400` sem o header e `200`
   com ele, ecoando o `tenant_id`.
+- `tests/test_logging.py` cobre o log estruturado: o registro sem contexto, o campo fora da
+  allowlist que não pode aparecer, o `exception` vindo do `exc_info`, o valor não serializável que
+  não pode derrubar a linha, a normalização de caixa do `ML_LOG_LEVEL` e a recusa de nível
+  inválido, mais a limpeza dos handlers do uvicorn.
+
+- `tests/test_request_context.py` cobre o contexto da requisição: o eco do `X-Request-Id`, a geração
+  quando ele falta, o descarte do valor fora do formato aceito, o mesmo para o `tenant_id`, a
+  precedência de um `extra=` explícito sobre o filtro, o passthrough de scope que não é HTTP e o
+  reset no caminho de exceção.
+
+- `tests/test_metrics.py` cobre o `/metrics`: os metadados vindos do `Settings`, o corpo com os
+  quatro campos e nada além deles, o `uptime_seconds` crescente e a resposta `200` sem header de
+  tenant, sempre com a credencial de serviço presente.
+
+- `tests/test_security.py` cobre a credencial de serviço: o `503` sem `ML_SERVICE_TOKEN`
+  configurado, o `401` para credencial ausente, esquema errado, token errado e prefixo do token
+  correto, o `200` com o token certo e com o esquema em caixa baixa, o `WWW-Authenticate` nas
+  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida.
+
+- `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
+  `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
+  corpo em produção e a linha de log com `request_id` e `exception` do mesmo id.
+
+O `tests/conftest.py` guarda o que os arquivos compartilham: a leitura da última linha JSON emitida,
+a fábrica de logger capturado e a restauração dos loggers do uvicorn.
+
+Quatro casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
+distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o
+contexto não vaza entre requisições consecutivas é o que separa o log de uma clínica do log de
+outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. O terceiro é o que prova
+que o handler montado por `configure_logging` carrega o filtro de contexto: sem ele, apagar uma
+linha em `app/core/logging.py` deixaria a suíte inteira verde e o log de produção sairia sem
+`request_id`. E o quarto é o que prova que `/health` continua respondendo `200` quando o
+`/metrics` responde `503` por falta de token: a assimetria entre as duas rotas é decisão do ADR
+[`0010`](../adr/0010-credencial-de-servico-no-metrics.md), e sem esse teste um refactor bem
+intencionado uniformiza as duas e derruba o healthcheck do container.
 
 ```bash
 poetry run pytest         # rápido, sem cobertura, para iterar
@@ -58,9 +94,11 @@ de linha dá 100% num trecho cujo ramo de exceção nunca foi exercitado, que é
 quebra em produção.
 
 **Nenhum arquivo** fica fora da medição: não há `omit` configurado. `app/main.py` já é exercitado
-pelos testes que sobem o app, e é onde vão morar middleware, tratador de exceção e filtro de log,
-ou seja, o último arquivo que deveria ficar fora da conta num serviço cujo risco principal é
-vazamento.
+pelos testes que sobem o app, e é onde os dois middlewares são registrados, na ordem que faz o
+contexto envolver o tratamento de erro, ou seja, o último arquivo que deveria ficar fora da conta
+num serviço cujo risco principal é vazamento. O que ele registra mora em `app/core/`: o contexto da
+requisição em `middleware.py`, o tratamento de erro em `errors.py`, e o filtro que injeta o contexto
+no log em `request_context.py`.
 
 Exclusão existe só no nível de **linha**, pelo `exclude_also` do `pyproject.toml`: `if TYPE_CHECKING:`
 e `raise NotImplementedError`, somados aos padrões do coverage (entre eles o `# pragma: no cover`).

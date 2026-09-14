@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,9 +13,18 @@ class Settings(BaseSettings):
     app_name: str = "luxclin-ml-service"
     version: str = "0.1.0"
     environment: str = "local"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # O serviço nunca fala com o banco transacional do Laravel;
     # os dados chegam pela feature store / API interna.
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
+    # Sem padrão de propósito: token com valor default vira token em produção.
+    service_token: str = ""
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_level(cls, value: object) -> object:
+        """Aceita o nível em qualquer caixa: `info` e `INFO` são o mesmo nível."""
+        return value.upper() if isinstance(value, str) else value
 
 
 @lru_cache

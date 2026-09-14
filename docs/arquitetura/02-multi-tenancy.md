@@ -30,17 +30,32 @@ precisa dela.**
 ## O que isso ainda não protege
 
 Sendo honesto sobre o estado atual: a garantia é **estrutural**, não aplicada. Não existe hoje
-nenhuma rota de negócio no serviço. A única rota é o `/health`
-(`app/api/routes/health.py`), que legitimamente **não** exige tenant: ela devolve status, nome,
-versão e ambiente do processo, e nada mais. Um health check que exigisse credencial de clínica não
+nenhuma rota de negócio no serviço. As duas rotas que existem, `/health`
+(`app/api/routes/health.py`) e `/metrics` (`app/api/routes/metrics.py`), legitimamente **não**
+exigem tenant: ambas falam do processo, devolvendo status, nome, versão, ambiente e tempo de
+vida, e nada mais. Um health check que exigisse credencial de clínica não
 serviria para o orquestrador verificar se o container subiu.
 
 Ou seja, `require_tenant_id` está escrito e testado, mas ainda não guarda nenhuma porta. A primeira
 história que criar rota de negócio precisa tratar isso como critério de aceite explícito, e não
 supor que o isolamento já está garantido porque a função existe.
 
-O `/health` é a única exceção prevista. Qualquer rota nova que não dependa de `require_tenant_id`
-deve justificar por escrito por que não depende, no próprio PR.
+`require_tenant_id` não é mais o único código que lê o `X-Tenant-Id`: o `RequestContextMiddleware`
+(`app/core/middleware.py`) também lê o header, para que o `tenant_id` apareça no log da requisição.
+São papéis diferentes, e a diferença é a que separa observabilidade de autorização. O middleware lê
+o valor cru, sem validar, e o publica mesmo numa requisição que a dependência vai rejeitar com
+`400`; ele nunca decide nada. **Nenhuma decisão de acesso pode se apoiar nesse valor** — só em
+`require_tenant_id`, que é quem valida. É por isso que o acessor do tenant em
+`app/core/request_context.py` é privado: sem API pública, não há o que usar errado.
+
+O `/health` e o `/metrics` são as únicas exceções previstas. Qualquer rota nova que não dependa
+de `require_tenant_id` deve justificar por escrito por que não depende, no próprio PR.
+
+**Tenant e credencial são controles diferentes, e o `/metrics` mostra a diferença.** Ele não exige
+tenant, porque não devolve nada de clínica nenhuma, e exige credencial de serviço
+(`require_service_token`, em `app/core/security.py`), porque o que devolve é estado do processo e
+não interessa a quem está fora. Uma pergunta é "de qual clínica é este dado"; a outra é "quem está
+perguntando". Rota de negócio vai precisar responder às duas.
 
 ## O que já está coberto por teste
 

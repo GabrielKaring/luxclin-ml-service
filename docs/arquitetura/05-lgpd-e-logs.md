@@ -33,27 +33,73 @@ individual. Versionar artefato é versionar dado de paciente por via indireta.
 
 **O `/health`** devolve apenas metadados do processo: `status`, `service`, `version`, `environment`
 (`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e a docstring da função
-registra esse limite de propósito.
+registra esse limite de propósito. O `/metrics` (`app/services/metrics_service.py`) tem a mesma
+propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por clínica.
 
-**O `response_model`**, declarado hoje na única rota que existe, impede que um campo a mais no
+**O `response_model`**, declarado nas duas rotas que existem, impede que um campo a mais no
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale
 para toda rota nova.
 
+**O log estruturado** (`app/core/logging.py`) emite uma linha JSON por registro, com `timestamp`,
+`level`, `logger` e `message`, mais os campos de contexto que estiverem definidos. Quando o
+registro carrega uma exceção, entra também um campo `exception` com o traceback formatado: ele é
+escrito no log do serviço, nunca devolvido ao chamador. A proteção está na forma da lista:
+`ALLOWED_CONTEXT_FIELDS` é uma **allowlist**, não uma lista de bloqueio. Só `request_id` e
+`tenant_id` atravessam; qualquer outro campo passado por `extra` é descartado sem aparecer no log.
+Por que allowlist, e não o contrário, está no ADR [`0009`](../adr/0009-pii-em-log-por-revisao.md).
+
+Os campos de contexto não dependem de alguém lembrar de passar `extra=`: o
+`RequestContextFilter` (`app/core/request_context.py`) os injeta em todo registro que passa pelo
+handler, lendo o `request_id` e o `tenant_id` que o middleware publicou para aquela requisição.
+Assim até a linha de acesso do uvicorn, que ninguém instrumenta, sai correlacionada.
+
+Os dois valores chegam por header, ou seja, vêm do cliente e se repetem em toda linha de log da
+requisição. Por isso passam por `sanitize_context_value` antes de entrar no contexto. Não há
+limpeza nem truncamento: o valor que não casar inteiro com `[A-Za-z0-9._-]` em até 64 caracteres é
+**rejeitado por completo**, e os dois campos terminam diferente disso. O `request_id` recusado é
+substituído por um id gerado aqui, porque a requisição precisa de correlação de qualquer forma; o
+`tenant_id` recusado simplesmente não aparece no log. Sem esse corte, um chamador escreveria
+conteúdo arbitrário no log, e um header de 8 KB se repetiria linha após linha. O `tenant_id` que o
+filtro escreve é, e só pode ser, dado de observabilidade: quem decide acesso é `require_tenant_id`,
+descrito em [02-multi-tenancy.md](02-multi-tenancy.md).
+
+O descarte é silencioso de propósito, e o motivo está no ADR
+[`0009`](../adr/0009-pii-em-log-por-revisao.md). Na prática: adicionar campo de contexto é decisão
+consciente, que entra em `ALLOWED_CONTEXT_FIELDS` e passa por revisão.
+
+## O limite do que o mecanismo protege
+
+A allowlist protege o **contexto** do registro, não o **texto**, e o texto entra por dois caminhos.
+O `message` sai do `record.getMessage()`, que interpola os argumentos do log: escrever
+`logger.info("paciente %s", nome)` coloca o nome na linha, e nenhum filtro deste desenho o impede.
+O campo `exception` é o segundo: ele carrega a mensagem da exceção, que também é texto livre de
+quem a levantou.
+
+Isso é deliberado, e a recusa da redação por expressão regular está argumentada no ADR
+[`0009`](../adr/0009-pii-em-log-por-revisao.md), que é também onde mora o gatilho para revisitá-la.
+O que vale operacionalmente: **passar PII como argumento de log é proibido por revisão, não por
+mecanismo.**
+
+**O erro não tratado** (`app/core/errors.py`) responde `500` com corpo genérico mais o
+`request_id`. Stack trace vaza caminho de arquivo, versão de biblioteca e, com frequência, o valor
+que causou a exceção, então ele fica no log do servidor e não na resposta. O tipo e a mensagem da
+exceção só aparecem no corpo quando `ML_ENVIRONMENT=local`, que é onde quem lê a resposta é a mesma
+pessoa que roda o serviço.
+
+Quem investiga um erro em produção parte do `request_id` que o cliente recebeu e acha, no log, a
+linha com o `exception` completo. É por isso que o corpo genérico não atrapalha o diagnóstico: ele
+não esconde a informação, muda o lugar onde ela vive.
+
+**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` para quem não apresentar o
+`ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a rota responde `503`, e
+não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O `/health` segue sem
+credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do processo.
+
 ## O que ainda não existe
 
-Não há configuração de logging no serviço. Não existe log estruturado, não existe filtro de
-redação, e a variável `environment` do `Settings` ainda não é consumida para ajustar verbosidade.
-Isso significa que, hoje, o que impede PII em log é convenção e revisão, não mecanismo.
-
-Três coisas precisam nascer junto com o primeiro log de verdade, e é justo cobrá-las na história
-que o introduzir:
-
-1. **Formato estruturado** (JSON) com campos fixos: `timestamp`, `level`, `request_id`,
-   `tenant_id`, e nada de PII.
-2. **Erro sem stack trace para o chamador** fora do ambiente local. Stack trace vaza caminho de
-   arquivo, versão de biblioteca e, com frequência, o valor que causou a exceção.
-3. **Redação no ponto de saída**, não na confiança de quem chama. Filtro que remove chave conhecida
-   protege o `logger.info` distraído; combinado com revisão, protege o resto.
+Nenhuma rota de negócio, e portanto nenhuma decisão de acesso a dado de paciente. Quando a primeira
+existir, ela precisa de **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica é
+o dado, e `require_service_token` para saber quem está pedindo.
 
 ## Quando houver modelo
 
