@@ -43,14 +43,10 @@ para toda rota nova.
 **O log estruturado** (`app/core/logging.py`) emite uma linha JSON por registro, com `timestamp`,
 `level`, `logger` e `message`, mais os campos de contexto que estiverem definidos. Quando o
 registro carrega uma exceção, entra também um campo `exception` com o traceback formatado: ele é
-escrito no log do serviço, nunca devolvido ao chamador, e é a razão de o item que resta abaixo
-existir. A proteção está
-na forma da lista: `ALLOWED_CONTEXT_FIELDS` é uma **allowlist**, não uma lista de bloqueio. Só
-`request_id` e `tenant_id` atravessam; qualquer outro campo passado por `extra` é descartado sem
-aparecer no log. A diferença importa porque os dois desenhos erram de lados opostos: uma lista de
-bloqueio erra por omissão, deixando passar o campo que ninguém previu, e a allowlist erra por
-excesso, engolindo um campo legítimo que ninguém declarou. Num serviço sob LGPD, o segundo erro é o
-que se quer ter.
+escrito no log do serviço, nunca devolvido ao chamador. A proteção está na forma da lista:
+`ALLOWED_CONTEXT_FIELDS` é uma **allowlist**, não uma lista de bloqueio. Só `request_id` e
+`tenant_id` atravessam; qualquer outro campo passado por `extra` é descartado sem aparecer no log.
+Por que allowlist, e não o contrário, está no ADR [`0009`](../adr/0009-pii-em-log-por-revisao.md).
 
 Os campos de contexto não dependem de alguém lembrar de passar `extra=`: o
 `RequestContextFilter` (`app/core/request_context.py`) os injeta em todo registro que passa pelo
@@ -58,28 +54,31 @@ handler, lendo o `request_id` e o `tenant_id` que o middleware publicou para aqu
 Assim até a linha de acesso do uvicorn, que ninguém instrumenta, sai correlacionada.
 
 Os dois valores chegam por header, ou seja, vêm do cliente e se repetem em toda linha de log da
-requisição. Por isso passam por `sanitize_context_value` antes de entrar no contexto: o que não
-couber em `[A-Za-z0-9._-]` com até 64 caracteres é descartado, e no caso do `request_id` trocado por
-um id gerado aqui. Sem esse corte, um chamador escreveria conteúdo arbitrário no log, e um header de
-8 KB se repetiria linha após linha. O `tenant_id` que o filtro escreve é, e só pode ser, dado de
-observabilidade: quem decide acesso é `require_tenant_id`, descrito em
-[02-multi-tenancy.md](02-multi-tenancy.md).
+requisição. Por isso passam por `sanitize_context_value` antes de entrar no contexto. Não há
+limpeza nem truncamento: o valor que não casar inteiro com `[A-Za-z0-9._-]` em até 64 caracteres é
+**rejeitado por completo**, e os dois campos terminam diferente disso. O `request_id` recusado é
+substituído por um id gerado aqui, porque a requisição precisa de correlação de qualquer forma; o
+`tenant_id` recusado simplesmente não aparece no log. Sem esse corte, um chamador escreveria
+conteúdo arbitrário no log, e um header de 8 KB se repetiria linha após linha. O `tenant_id` que o
+filtro escreve é, e só pode ser, dado de observabilidade: quem decide acesso é `require_tenant_id`,
+descrito em [02-multi-tenancy.md](02-multi-tenancy.md).
 
-O descarte é silencioso de propósito. Avisar "campo X descartado" inundaria o log e, pior, o nome
-do campo descartado pode ele próprio ser o vazamento: um `extra={"cpf": ...}` viraria uma linha
-dizendo que havia um CPF ali. Adicionar campo de contexto é, portanto, decisão consciente: entra em
-`ALLOWED_CONTEXT_FIELDS` e passa por revisão.
+O descarte é silencioso de propósito, e o motivo está no ADR
+[`0009`](../adr/0009-pii-em-log-por-revisao.md). Na prática: adicionar campo de contexto é decisão
+consciente, que entra em `ALLOWED_CONTEXT_FIELDS` e passa por revisão.
 
 ## O limite do que o mecanismo protege
 
-A allowlist protege o **contexto** do registro, não a **mensagem**. O `message` sai do
-`record.getMessage()`, que interpola os argumentos do log: escrever
+A allowlist protege o **contexto** do registro, não o **texto**, e o texto entra por dois caminhos.
+O `message` sai do `record.getMessage()`, que interpola os argumentos do log: escrever
 `logger.info("paciente %s", nome)` coloca o nome na linha, e nenhum filtro deste desenho o impede.
+O campo `exception` é o segundo: ele carrega a mensagem da exceção, que também é texto livre de
+quem a levantou.
 
-Isso é deliberado. Redigir a mensagem por expressão regular, procurando CPF, telefone e e-mail,
-custa processamento em todo registro, erra em qualquer formato não previsto e produz o pior efeito
-de todos: a sensação de que logar PII está protegido, o que relaxa justamente a revisão que hoje é
-o controle real. **Passar PII como argumento de log é proibido por revisão, não por mecanismo.**
+Isso é deliberado, e a recusa da redação por expressão regular está argumentada no ADR
+[`0009`](../adr/0009-pii-em-log-por-revisao.md), que é também onde mora o gatilho para revisitá-la.
+O que vale operacionalmente: **passar PII como argumento de log é proibido por revisão, não por
+mecanismo.**
 
 **O erro não tratado** (`app/core/errors.py`) responde `500` com corpo genérico mais o
 `request_id`. Stack trace vaza caminho de arquivo, versão de biblioteca e, com frequência, o valor

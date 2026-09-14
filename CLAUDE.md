@@ -60,6 +60,9 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Validação temporal e proibição de vazamento | [ADR 0004](docs/adr/0004-validacao-temporal-sem-vazamento.md) |
 | Os três eixos de identidade na resposta e no log | [ADR 0005](docs/adr/0005-rastreabilidade-de-modelo.md) |
 | Métrica de aceite declarada antes do treino | [ADR 0006](docs/adr/0006-metrica-de-aceite-antes-do-treino.md) |
+| Por que não há SonarCloud neste serviço | [ADR 0007](docs/adr/0007-sem-analise-estatica-externa.md) |
+| Métricas em JSON e o path `/metrics` | [ADR 0008](docs/adr/0008-metricas-em-json-proprio.md) |
+| Por que o log não mascara texto | [ADR 0009](docs/adr/0009-pii-em-log-por-revisao.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.

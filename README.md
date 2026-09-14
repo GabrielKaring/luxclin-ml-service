@@ -71,6 +71,9 @@ para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --
 `poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
 de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
 
+Não há análise estática externa neste serviço, e isso é decisão registrada: veja o
+[ADR 0007](docs/adr/0007-sem-analise-estatica-externa.md).
+
 ## Rotas
 
 | Rota | Tenant | O que devolve |
