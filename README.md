@@ -115,6 +115,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
 | `ML_FEATURE_STORE_TIMEOUT_SECONDS` | `5.0` | Teto de espera, em segundos, de cada chamada à feature store. |
 | `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
+| `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
 | `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
 

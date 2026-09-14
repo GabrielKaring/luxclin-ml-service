@@ -2,6 +2,7 @@ from typing import Protocol
 
 from app.core.config import Settings
 from app.models.features import FeatureSnapshot, FeatureVector
+from app.services.feature_completeness import log_completeness
 
 
 class FeatureSource(Protocol):
@@ -36,6 +37,11 @@ async def get_feature_vector(
     """
     snapshot = await source.fetch_snapshot(tenant_id=tenant_id, client_id=client_id)
     has_enough_history = snapshot.history_days >= settings.feature_min_history_days
+    log_completeness(
+        snapshot.values,
+        settings.feature_min_completeness,
+        history_is_sufficient=has_enough_history,
+    )
     return FeatureVector(
         client_id=client_id,
         feature_date=snapshot.feature_date,

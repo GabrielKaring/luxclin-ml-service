@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import date
 
 import pytest
@@ -135,3 +136,22 @@ def test_propaga_erro_de_dominio_da_fonte_sem_capturar(erro: Exception) -> None:
 
     with pytest.raises(type(erro)):
         buscar_vetor(fonte, settings, "tenant-1", "cliente-1")
+
+
+def test_completude_logada_mede_os_valores_do_snapshot_mesmo_com_historico_insuficiente(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="app.services.feature_completeness")
+    snapshot = FeatureSnapshot(
+        feature_date=date(2026, 9, 1),
+        feature_version="v1",
+        history_days=10,
+        values={"idade": 30.0, "peso": None},
+    )
+    fonte = FonteFalsa(snapshot)
+    settings = Settings(feature_min_history_days=90)
+
+    buscar_vetor(fonte, settings, "tenant-1", "cliente-1")
+
+    registro = caplog.records[-1]
+    assert "0.50" in registro.getMessage()
