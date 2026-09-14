@@ -91,10 +91,11 @@ Quem investiga um erro em produção parte do `request_id` que o cliente recebeu
 linha com o `exception` completo. É por isso que o corpo genérico não atrapalha o diagnóstico: ele
 não esconde a informação, muda o lugar onde ela vive.
 
-**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` para quem não apresentar o
-`ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a rota responde `503`, e
-não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O `/health` segue sem
-credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do processo.
+**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` e o prefixo `/api/ml` para
+quem não apresentar o `ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a
+rota responde `503`, e não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O
+`/health` segue sem credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve
+estado do processo.
 
 ## As duas guardas da rota de negócio
 
@@ -108,6 +109,25 @@ O que a rota devolve ao chamador em caso de erro é texto fixo, escrito na próp
 mensagem de exceção, corpo de resposta da fonte ou valor de feature vira `detail` de
 `HTTPException`. O mapa de erro para status está no
 [ADR 0011](../adr/0011-erro-de-dominio-para-status-http.md).
+
+### O critério que o ADR 0009 deixou em aberto
+
+O [ADR 0009](../adr/0009-pii-em-log-por-revisao.md) previu que o risco de PII em log cresceria com a
+primeira rota de negócio, e cobrou isso como critério de aceite da história que a criasse. Foi
+cumprido em quatro pontos, todos verificáveis no código:
+
+- **O `422` não se materializou.** A rota recebe um `client_id` no path e o `X-Tenant-Id` no header,
+  e não tem corpo. Nenhum dos dois produz erro de validação do Pydantic: identificador fora de forma
+  é recusado pelo gateway e vira `400` com texto fixo. O risco volta a existir no dia em que uma
+  rota aceitar corpo, e aí a avaliação precisa ser refeita.
+- **A cadeia de exceção é cortada onde carregaria dado.** No gateway, o ramo que recebe corpo fora do
+  contrato levanta com `from None`: a mensagem do Pydantic cita o valor recebido, que descreve uma
+  paciente, e o `__cause__` a levaria inteira para o campo `exception` do log.
+- **Nenhum `detail` deriva de exceção**, que é o parágrafo acima.
+- **O log de completude não nomeia feature nula.** `app/services/feature_completeness.py` registra
+  fração, mínimo e contagens. Nome de feature isolado é esquema, mas "esta veio nula para este
+  cliente" é propriedade da paciente, correlacionável ao `client_id` pelo `request_id`, e num
+  domínio clínico é dado de saúde inferido sem escrever valor.
 
 ## Quando houver modelo
 

@@ -47,7 +47,7 @@ O **porquê** de cada decisão, com os detalhes, está em
 
 | Assunto | Documento |
 |---|---|
-| Camadas: rota, serviço, schema | [01-camadas.md](docs/arquitetura/01-camadas.md) |
+| Camadas: rota, serviço, gateway, schema | [01-camadas.md](docs/arquitetura/01-camadas.md) |
 | Isolamento multi-tenant e o que ele ainda não protege | [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md) |
 | Configuração, `Settings` e variáveis `ML_` | [03-configuracao.md](docs/arquitetura/03-configuracao.md) |
 | Estratégia de testes e cobertura | [04-testes-pytest.md](docs/arquitetura/04-testes-pytest.md) |

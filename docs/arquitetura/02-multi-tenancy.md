@@ -78,8 +78,10 @@ Duas coisas que a dependência sozinha não resolve. A primeira delas, a propaga
 até a consulta, saiu desta lista com a rota de features, e está descrita em "Onde ela guarda a
 porta hoje". Restam:
 
-1. **Autenticidade.** Hoje o header é aceito como veio. Um header que qualquer cliente pode
-   inventar não é autorização, é convenção. A autenticação entre Laravel e este serviço é assunto
-   próprio e ainda não existe no código de nenhum dos dois lados.
+1. **Autenticidade do header.** Quem chama já se autentica: `require_service_token` exige o
+   `ML_SERVICE_TOKEN` antes de qualquer rota de negócio. O que não é verificado é a **clínica que
+   ele afirma**: o `X-Tenant-Id` é aceito como veio, então um chamador legítimo com a credencial
+   certa pode pedir dado de qualquer tenant. Autenticar quem pergunta não é o mesmo que provar de
+   quem é o dado, e amarrar os dois é decisão de contrato com o Laravel, ainda não tomada.
 2. **Separação no treino.** Modelo treinado com dado de várias clínicas exige decisão explícita
    sobre o que é agregado legítimo e o que é vazamento entre tenants.

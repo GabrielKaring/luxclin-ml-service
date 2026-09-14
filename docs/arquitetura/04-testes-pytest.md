@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Sessenta e um casos em `tests/`, rodando com `pytest`:
+Cento e trinta e cinco casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -31,16 +31,55 @@ Sessenta e um casos em `tests/`, rodando com `pytest`:
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
   corpo em produção e a linha de log com `request_id` e `exception` do mesmo id.
 
-O `tests/conftest.py` guarda o que os arquivos compartilham: a leitura da última linha JSON emitida,
-a fábrica de logger capturado e a restauração dos loggers do uvicorn.
+- `tests/test_config.py` cobre o `Settings`: os padrões quando o ambiente está vazio, a leitura do
+  prefixo `ML_` depois de limpar o cache do `get_settings`, as restrições de `Field` recusando zero
+  e negativo, e a coerção do Pydantic recusando valor não numérico.
 
-Quatro casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
-distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o
-contexto não vaza entre requisições consecutivas é o que separa o log de uma clínica do log de
-outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. O terceiro é o que prova
+- `tests/test_features.py` cobre os schemas de `app/models/features.py`: campo obrigatório, recusa de
+  `history_days` negativo e de valor não numérico, a coerção da data ISO para `date`, o cold start
+  com `values` vazio, e o campo extra da feature store que o `FeatureSnapshot` ignora em vez de
+  propagar.
+
+- `tests/test_feature_store_gateway.py` cobre o gateway: o identificador inválido recusado antes de
+  qualquer chamada HTTP e o válido no limite, o `404` virando `ClientNotFoundError` e não
+  indisponibilidade, o `500` e o timeout virando indisponibilidade, o corpo sem campo e o corpo que
+  não é JSON virando indisponibilidade sem expor a causa, o `X-Tenant-Id` enviado com o valor
+  recebido, o `Bearer` presente com `ML_FEATURE_STORE_TOKEN` configurado e ausente sem ele, e a
+  tradução do corpo no contrato para `FeatureSnapshot`.
+
+- `tests/test_feature_service.py` cobre a regra de janela mínima: a fronteira `>=` do histórico, o
+  `insufficient_data` verdadeiro descartando os valores e a propagação de `feature_date` e
+  `feature_version` vindos do snapshot. São os dois eixos de identidade que existem hoje: o terceiro
+  do ADR [`0005`](../adr/0005-rastreabilidade-de-modelo.md), `model_version`, entra quando houver
+  modelo, porque hoje não há inferência.
+
+- `tests/test_feature_completeness.py` cobre o log de completude: a fração calculada, a severidade
+  que só sobe a aviso com histórico suficiente, o desligamento em `0` e a ausência de nome de
+  feature nula na linha.
+
+- `tests/test_features_route.py` cobre a rota `/api/ml/features/{client_id}`: `feature_date` e
+  `feature_version` no corpo, os quatro mapeamentos de erro do ADR
+  [`0011`](../adr/0011-erro-de-dominio-para-status-http.md), o `500` da exceção base sem tradução, a
+  fronteira do cold start, as duas guardas e o `RuntimeError` quando a app sobe sem o cliente HTTP
+  do `lifespan`.
+
+O `tests/conftest.py` guarda o que os arquivos compartilham: o cliente já com a credencial de
+serviço, a leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos
+loggers do uvicorn.
+
+Cinco casos carregam mais peso que os outros. **O primeiro** é o mais novo: o que prova que o
+`tenant_id` recebido no header é exatamente o que chega ao `fetch_snapshot`
+(`tests/test_features_route.py`). Ele é a única prova **ponta a ponta** de que uma clínica não lê o
+dado de outra — as camadas do meio têm as suas
+(`test_repassa_tenant_id_e_client_id_recebidos_para_a_fonte` no serviço e
+`test_envia_header_de_tenant_com_o_valor_recebido` no gateway), mas nenhuma delas cobre o caminho do
+header até a chamada à fonte. **O segundo**, o do campo fora da allowlist, impede que uma mudança
+distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. **O terceiro**, o que
+prova que o contexto não vaza entre requisições consecutivas, é o que separa o log de uma clínica do
+log de outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. **O quarto** prova
 que o handler montado por `configure_logging` carrega o filtro de contexto: sem ele, apagar uma
 linha em `app/core/logging.py` deixaria a suíte inteira verde e o log de produção sairia sem
-`request_id`. E o quarto é o que prova que `/health` continua respondendo `200` quando o
+`request_id`. E **o quinto** prova que `/health` continua respondendo `200` quando o
 `/metrics` responde `503` por falta de token: a assimetria entre as duas rotas é decisão do ADR
 [`0010`](../adr/0010-credencial-de-servico-no-metrics.md), e sem esse teste um refactor bem
 intencionado uniformiza as duas e derruba o healthcheck do container.
@@ -76,8 +115,18 @@ válido independentemente de quais rotas o serviço venha a ter.
 ## O que a suíte se recusa a fazer
 
 **Não toca a rede.** Toda dependência externa é um *double*. Uma suíte que passa porque a máquina do
-dev tem um serviço no ar não está verde, está apenas não falsificada. Quando houver chamada externa,
-a prova é rodar a suíte com o serviço inalcançável e mostrar o resultado.
+dev tem um serviço no ar não está verde, está apenas não falsificada. A chamada externa existe:
+`HttpFeatureStoreGateway` (`app/gateways/feature_store.py`) busca o snapshot na feature store.
+
+O duplo entra em dois níveis, e confundi-los deixa um buraco. Quem testa a regra ou a rota
+(`tests/test_feature_service.py`, `tests/test_features_route.py`) dobra o `Protocol` `FeatureSource`
+com um objeto em memória: nesse nível não há HTTP nenhum para interceptar. Quem testa o próprio
+gateway (`tests/test_feature_store_gateway.py`) não pode fazer isso, porque o gateway **é** o HTTP;
+ali o duplo é um `httpx.MockTransport` injetado no `AsyncClient` que o teste passa ao construtor. É
+esse transporte que impede o socket, e é ele que o próximo gateway vai precisar copiar.
+
+A prova é rodar a suíte com `ML_FEATURE_STORE_URL` apontando para endereço inalcançável e mostrar o
+resultado igual.
 
 **Não testa o framework.** FastAPI valida tipo, aplica `response_model` e resolve dependência. O
 projeto testa a *sua* regra, não o motor embaixo dela.

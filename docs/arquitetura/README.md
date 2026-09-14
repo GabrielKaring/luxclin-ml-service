@@ -7,7 +7,7 @@ e **como** ela funciona por dentro, sempre apontando para os arquivos reais do c
 
 | # | Documento | Tema central |
 |---|-----------|--------------|
-| 1 | [Camadas: rota, serviço, schema](01-camadas.md) | Onde cada tipo de código vive e por quê |
+| 1 | [Camadas: rota, serviço, gateway, schema](01-camadas.md) | Onde cada tipo de código vive e por quê |
 | 2 | [Isolamento multi-tenant](02-multi-tenancy.md) | O header `X-Tenant-Id` e o que ele ainda não protege |
 | 3 | [Configuração e ambiente](03-configuracao.md) | `Settings`, prefixo `ML_` e por que `os.environ` não aparece |
 | 4 | [Estratégia de testes](04-testes-pytest.md) | Como o projeto testa e o que a suíte se recusa a fazer |

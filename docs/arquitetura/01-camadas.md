@@ -1,4 +1,4 @@
-# 1. Camadas: rota, serviço, schema
+# 1. Camadas: rota, serviço, gateway, schema
 
 ## O problema que o padrão resolve
 
@@ -6,7 +6,7 @@ Sem camadas, a regra de negócio se espalha: validação misturada com decisão,
 do cálculo, e um modelo de predição que só roda se houver um servidor web em pé. O resultado é
 código que só se testa subindo a aplicação inteira, e que ninguém consegue alterar com segurança.
 
-O serviço separa quatro responsabilidades:
+O serviço separa cinco responsabilidades:
 
 ```
 Requisição HTTP
@@ -16,14 +16,17 @@ Rota (app/api/routes/)      ← valida entrada, declara response_model, delega
    │
    ▼
 Serviço (app/services/)     ← TODA a regra de aplicação
+   │
+   ▼
+Gateway (app/gateways/)     ← o I/O com a fonte externa, e só ele
 
-Schema (app/models/)        ← contrato do dado, usado pela rota e pelo serviço
+Schema (app/models/)        ← contrato do dado, usado por todas as três
 Transversal (app/core/)     ← configuração, tenancy, credencial, log, contexto e erro
 ```
 
-As duas primeiras são um fluxo: a requisição entra pela rota e desce para o serviço. As duas de
-baixo não são estágio, são apoio: o schema é o contrato que rota e serviço compartilham, e o
-transversal serve a todas as rotas.
+As três primeiras são um fluxo: a requisição entra pela rota, desce para o serviço e, quando precisa
+de dado, sai pelo gateway. As duas de baixo não são estágio, são apoio: o schema é o contrato que
+elas compartilham, e o transversal serve a todas as rotas.
 
 ## Cada camada em detalhe
 
@@ -55,14 +58,19 @@ def build_health_status(settings: Settings) -> HealthStatus:
 O motivo é testabilidade, e é verificável: `build_health_status` recebe um `Settings` e devolve um
 `HealthStatus`, então dá para exercitá-la sem cliente HTTP, sem servidor e sem event loop.
 
-Nenhum serviço sinaliza erro hoje, então não existe exceção de domínio no repositório. O que existe
-é a rede embaixo de tudo: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma qualquer
-exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o lugar de
-traduzir regra em status. O único `HTTPException` do código está em `app/core/tenancy.py`, que é
-borda e não camada de serviço. Quando a primeira regra precisar
-recusar algo, a decisão de como traduzir erro de domínio em status HTTP vira ADR antes de virar
-código: `HTTPException` dentro do serviço amarraria a regra ao transporte e desfaria o que esta
-seção garante.
+As exceções de domínio do serviço vivem em `app/gateways/feature_store.py`: `ClientNotFoundError`,
+`InvalidIdentifierError`, `FeatureStoreUnavailableError` e `FeatureStoreTimeoutError`. A camada de
+serviço as deixa passar sem capturar, e quem as traduz em status HTTP é a rota
+(`app/api/routes/features.py`), pelo mapa do ADR
+[`0011`](../adr/0011-erro-de-dominio-para-status-http.md). `HTTPException` dentro do serviço
+amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só aparece na
+borda: `app/core/tenancy.py`,
+`app/core/security.py` e a rota de features.
+
+Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
+qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o
+lugar de traduzir regra em status — é o lugar onde cai o que ninguém previu, inclusive a
+`FeatureStoreError` base, que de propósito não tem `except` na rota.
 
 Isso vale em dobro para código de modelo: uma função que decide uma predição e também sabe montar
 uma resposta 422 é uma função que nenhum notebook, nenhum job e nenhum teste unitário conseguem
@@ -83,8 +91,11 @@ class HealthStatus(BaseModel):
 ```
 
 Declarar `response_model` na rota não é decoração: é o que garante que um campo novo acidental no
-dicionário de retorno não escape para o cliente. Num serviço que vai passar a lidar com dado de
-paciente, essa é uma barreira de vazamento, não um detalhe de estilo.
+dicionário de retorno não escape para o cliente. Num serviço que lida com dado de paciente, essa é
+uma barreira de vazamento, não um detalhe de estilo: campo de topo que a feature store devolva a
+mais não chega ao chamador, porque só o que está em `FeatureVector` atravessa. A barreira tem um
+limite conhecido: `values` é um `dict` aberto, então chave nova vinda da fonte passa junto — o que
+contém o risco ali é o tipo do valor, `float | None`, que não carrega texto.
 
 O nome `models/` aqui significa **schema de dado**, não modelo de ML. Artefato de modelo treinado
 nunca é versionado: o `.gitignore` bloqueia `*.pkl`, `*.joblib`, `*.h5`, `*.onnx`, `artifacts/` e
@@ -101,21 +112,33 @@ para o log), o tratamento de erro não previsto (`errors.py`) e a credencial de 
 (`security.py`, ver [02-multi-tenancy.md](02-multi-tenancy.md)). A fronteira de dados que motiva essa
 separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separado.md).
 
-## Onde entra o acesso a dado externo
+## Gateway, o acesso a dado externo
 
-Hoje o serviço não busca dado em lugar nenhum: as duas rotas, `/health` e `/metrics`, devolvem
-metadados do próprio processo. Não existe cliente HTTP, nem chamada à feature store, nem camada de
-acesso a dado.
+`app/gateways/` guarda o I/O com a fonte externa, e é o único lugar do repositório que fala com a
+feature store. O `httpx` aparece em mais dois lugares,
+e nenhum deles faz chamada: `app/main.py` cria o cliente no `lifespan`, e `app/api/routes/features.py`
+o entrega ao gateway. Hoje a pasta tem um habitante, `HttpFeatureStoreGateway`
+(`feature_store.py`), que busca o snapshot na feature store, valida a resposta contra
+`FeatureSnapshot` e converte falha de rede em erro de domínio.
 
-O ADR [`0002`](../adr/0002-acesso-a-dado-externo-isolado-em-gateway.md) decide o que fazer quando ela
-existir: uma quinta camada, `app/gateways/`, com contrato em `Protocol`, e serviço sem I/O. **A pasta
-não existe hoje**, e por isso não aparece na lista acima: este documento descreve o que existe, e
-passa a descrever o gateway no dia em que a primeira história de dado o criar.
+O contrato é um `typing.Protocol`, `FeatureSource`, e ele mora em `app/services/feature_service.py`,
+junto de quem consome. O gateway o satisfaz por forma, sem herdar nada, e **o serviço não importa o
+gateway**: quem escolhe a implementação concreta é a rota, pelo provider `get_feature_source`, que é
+onde o `mypy` confere a conformidade. É isso que deixa a regra testável com um duplo em memória, sem
+rede.
+
+O cliente HTTP é um só para o processo inteiro, criado no `lifespan` de `app/main.py` e guardado em
+`app.state.http_client`: abrir um por requisição pagaria handshake a cada inferência. O teto de
+espera, esse sim, é do gateway, aplicado por chamada a partir de `ML_FEATURE_STORE_TIMEOUT_SECONDS`.
+
+O porquê da camada está no ADR
+[`0002`](../adr/0002-acesso-a-dado-externo-isolado-em-gateway.md).
 
 ## A sequência de uma feature nova
 
-Schema (`app/models/`) → serviço (`app/services/`) → dependência transversal, se precisar
-(`app/core/`) → rota (`app/api/routes/`) → registro do router em `app/main.py` → testes.
+Schema (`app/models/`) → gateway (`app/gateways/`), se precisar de dado externo → serviço
+(`app/services/`) → dependência transversal, se precisar (`app/core/`) → rota (`app/api/routes/`) →
+registro do router em `app/main.py` → testes.
 
 O registro em `app/main.py` é o passo que mais se esquece, e é o que separa "a função existe" de "a
 funcionalidade está no ar": sem o `include_router`, todo teste unitário do serviço passa enquanto o
