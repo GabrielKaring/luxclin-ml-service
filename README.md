@@ -66,6 +66,11 @@ poetry run ruff format --check .   # só verifica a formatação, sem reescrever
 poetry run mypy                    # type-check estrito
 ```
 
+O CI (`.github/workflows/ci.yml`) roda os comandos de **verificação** a cada push e pull request
+para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` e
+`poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
+de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
+
 ## Configuração
 
 Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instala o Poetry
+        run: pipx install poetry==2.1.1
+
+      - name: Configura o Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+
+      - name: Confere se o lock corresponde ao pyproject
+        run: poetry check --lock
+
+      - name: Instala as dependências a partir do lock
+        run: poetry install --no-interaction --no-ansi
+
+      - name: Lint
+        run: poetry run ruff check .
+
+      - name: Formatação
+        run: poetry run ruff format --check .
+
+      - name: Type-check
+        run: poetry run mypy
+
+      - name: Testes com gate de cobertura
+        run: poetry run pytest --cov
