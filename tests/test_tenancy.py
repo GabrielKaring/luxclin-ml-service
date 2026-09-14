@@ -16,11 +16,11 @@ def client() -> TestClient:
     return TestClient(app)
 
 
-def test_rejeita_requisicao_sem_tenant(client: TestClient):
+def test_rejeita_requisicao_sem_tenant(client: TestClient) -> None:
     assert client.get("/protegido").status_code == 400
 
 
-def test_aceita_requisicao_com_tenant(client: TestClient):
+def test_aceita_requisicao_com_tenant(client: TestClient) -> None:
     response = client.get("/protegido", headers={TENANT_HEADER: "clinica-42"})
 
     assert response.status_code == 200

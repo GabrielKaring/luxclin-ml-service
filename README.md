@@ -5,7 +5,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 
 ## Stack
 
-- Python 3.12+ · FastAPI · Uvicorn
+- Python 3.11+ · FastAPI · Uvicorn
 - Poetry para dependências e empacotamento
 - Docker / Docker Compose
 
@@ -13,12 +13,13 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 
 ```
 app/
-  api/routes/    # rotas HTTP (camada de entrega)
-  core/          # configuração e dependências transversais (multi-tenant)
-  services/      # regras de aplicação
-  models/        # schemas Pydantic e, adiante, modelos de ML
-docs/adr/        # decisões de arquitetura versionadas
-tests/           # testes automatizados
+  api/routes/      # rotas HTTP (camada de entrega)
+  core/            # configuração e dependências transversais (multi-tenant)
+  services/        # regras de aplicação
+  models/          # schemas Pydantic e, adiante, modelos de ML
+docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
+docs/adr/          # decisões de arquitetura versionadas
+tests/             # testes automatizados
 ```
 
 ## Setup local
@@ -52,7 +53,17 @@ Resposta esperada (HTTP 200):
 ## Testes
 
 ```bash
-poetry run pytest
+poetry run pytest         # suíte
+poetry run pytest --cov   # suíte com relatório de cobertura (mínimo de 85%)
+```
+
+## Qualidade
+
+```bash
+poetry run ruff check .            # lint
+poetry run ruff format .           # formata os arquivos
+poetry run ruff format --check .   # só verifica a formatação, sem reescrever
+poetry run mypy                    # type-check estrito
 ```
 
 ## Configuração
@@ -73,5 +84,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 - Nenhum dado sensível ou PII é versionado ou registrado em log.
 - Deploy independente do backend Laravel.
 
-Detalhes e alternativas avaliadas em
-[`docs/adr/0001-servico-de-ml-em-repositorio-separado.md`](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
+Os padrões do serviço, com o porquê de cada decisão, estão em
+[`docs/arquitetura/`](docs/arquitetura/README.md). As decisões de arquitetura ficam em
+[`docs/adr/`](docs/adr/), a começar pela
+[escolha de microsserviço em repositório separado](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
