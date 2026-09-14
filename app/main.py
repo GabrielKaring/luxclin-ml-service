@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.api.routes import health
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware
 
 
 def create_app() -> FastAPI:
@@ -13,6 +14,7 @@ def create_app() -> FastAPI:
         description="Microsserviço de análise preditiva da LuxClin.",
         version=settings.version,
     )
+    app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
     return app
 

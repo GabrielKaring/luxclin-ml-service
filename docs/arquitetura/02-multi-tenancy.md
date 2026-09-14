@@ -39,6 +39,14 @@ Ou seja, `require_tenant_id` está escrito e testado, mas ainda não guarda nenh
 história que criar rota de negócio precisa tratar isso como critério de aceite explícito, e não
 supor que o isolamento já está garantido porque a função existe.
 
+`require_tenant_id` não é mais o único código que lê o `X-Tenant-Id`: o `RequestContextMiddleware`
+(`app/core/middleware.py`) também lê o header, para que o `tenant_id` apareça no log da requisição.
+São papéis diferentes, e a diferença é a que separa observabilidade de autorização. O middleware lê
+o valor cru, sem validar, e o publica mesmo numa requisição que a dependência vai rejeitar com
+`400`; ele nunca decide nada. **Nenhuma decisão de acesso pode se apoiar nesse valor** — só em
+`require_tenant_id`, que é quem valida. É por isso que o acessor do tenant em
+`app/core/request_context.py` é privado: sem API pública, não há o que usar errado.
+
 O `/health` é a única exceção prevista. Qualquer rota nova que não dependa de `require_tenant_id`
 deve justificar por escrito por que não depende, no próprio PR.
 

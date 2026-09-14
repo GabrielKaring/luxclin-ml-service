@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Treze casos em `tests/`, rodando com `pytest`:
+Vinte e seis casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -13,8 +13,15 @@ Treze casos em `tests/`, rodando com `pytest`:
   não pode derrubar a linha, a normalização de caixa do `ML_LOG_LEVEL` e a recusa de nível
   inválido, mais a limpeza dos handlers do uvicorn.
 
-O caso do campo fora da allowlist é o mais importante da suíte hoje: ele é o que impede que uma
-mudança distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII.
+- `tests/test_request_context.py` cobre o contexto da requisição: o eco do `X-Request-Id`, a geração
+  quando ele falta, o descarte do valor fora do formato aceito, o mesmo para o `tenant_id`, a
+  precedência de um `extra=` explícito sobre o filtro, o passthrough de scope que não é HTTP e o
+  reset no caminho de exceção.
+
+Dois casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
+distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o
+contexto não vaza entre requisições consecutivas é o que separa o log de uma clínica do log de
+outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte.
 
 ```bash
 poetry run pytest         # rápido, sem cobertura, para iterar
@@ -65,9 +72,10 @@ de linha dá 100% num trecho cujo ramo de exceção nunca foi exercitado, que é
 quebra em produção.
 
 **Nenhum arquivo** fica fora da medição: não há `omit` configurado. `app/main.py` já é exercitado
-pelos testes que sobem o app, e é onde vão morar o middleware e o tratador de exceção, ou seja, o
-último arquivo que deveria ficar fora da conta num serviço cujo risco principal é vazamento. O
-filtro de log já existe, e mora em `app/core/logging.py`.
+pelos testes que sobem o app, e é onde o middleware é registrado e onde vai morar o tratador de
+exceção, ou seja, o último arquivo que deveria ficar fora da conta num serviço cujo risco principal
+é vazamento. O middleware em si mora em `app/core/middleware.py`, e o filtro que injeta o contexto
+no log, em `app/core/request_context.py`.
 
 Exclusão existe só no nível de **linha**, pelo `exclude_also` do `pyproject.toml`: `if TYPE_CHECKING:`
 e `raise NotImplementedError`, somados aos padrões do coverage (entre eles o `# pragma: no cover`).

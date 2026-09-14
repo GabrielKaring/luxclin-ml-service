@@ -51,6 +51,19 @@ bloqueio erra por omissão, deixando passar o campo que ninguém previu, e a all
 excesso, engolindo um campo legítimo que ninguém declarou. Num serviço sob LGPD, o segundo erro é o
 que se quer ter.
 
+Os campos de contexto não dependem de alguém lembrar de passar `extra=`: o
+`RequestContextFilter` (`app/core/request_context.py`) os injeta em todo registro que passa pelo
+handler, lendo o `request_id` e o `tenant_id` que o middleware publicou para aquela requisição.
+Assim até a linha de acesso do uvicorn, que ninguém instrumenta, sai correlacionada.
+
+Os dois valores chegam por header, ou seja, vêm do cliente e se repetem em toda linha de log da
+requisição. Por isso passam por `sanitize_context_value` antes de entrar no contexto: o que não
+couber em `[A-Za-z0-9._-]` com até 64 caracteres é descartado, e no caso do `request_id` trocado por
+um id gerado aqui. Sem esse corte, um chamador escreveria conteúdo arbitrário no log, e um header de
+8 KB se repetiria linha após linha. O `tenant_id` que o filtro escreve é, e só pode ser, dado de
+observabilidade: quem decide acesso é `require_tenant_id`, descrito em
+[02-multi-tenancy.md](02-multi-tenancy.md).
+
 O descarte é silencioso de propósito. Avisar "campo X descartado" inundaria o log e, pior, o nome
 do campo descartado pode ele próprio ser o vazamento: um `extra={"cpf": ...}` viraria uma linha
 dizendo que havia um CPF ali. Adicionar campo de contexto é, portanto, decisão consciente: entra em

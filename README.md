@@ -14,7 +14,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 ```
 app/
   api/routes/      # rotas HTTP (camada de entrega)
-  core/            # configuração, multi-tenant e log estruturado
+  core/            # configuração, multi-tenant, log e contexto da requisição
   services/        # regras de aplicação
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
@@ -70,6 +70,14 @@ O CI (`.github/workflows/ci.yml`) roda os comandos de **verificação** a cada p
 para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` e
 `poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
 de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
+
+## Contexto de requisição
+
+Toda resposta traz o header `X-Request-Id`, com uma exceção conhecida: o erro não tratado (`500`)
+ainda sai sem ele, porque quem o responde está acima desta camada. O serviço reaproveita o valor que
+o cliente enviar nesse header quando ele couber em `[A-Za-z0-9._-]` com até 64 caracteres, e gera um
+UUID no lugar quando não enviar ou quando o valor não couber. O mesmo id aparece em cada linha de
+log daquela requisição.
 
 ## Configuração
 

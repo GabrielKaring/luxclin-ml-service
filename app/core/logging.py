@@ -4,10 +4,8 @@ import sys
 from datetime import UTC, datetime
 
 from app.core.config import Settings
+from app.core.request_context import RequestContextFilter
 
-# Allowlist, e não lista de bloqueio: um campo só chega ao log se estiver
-# declarado aqui. Assim um `extra` esquecido em alguma chamada não vira
-# vazamento de PII, que é o risco que a LGPD nos impõe neste serviço.
 ALLOWED_CONTEXT_FIELDS = ("request_id", "tenant_id")
 
 
@@ -41,6 +39,7 @@ def configure_logging(settings: Settings) -> None:
     """
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonLogFormatter())
+    handler.addFilter(RequestContextFilter())
 
     root = logging.getLogger()
     root.handlers = [handler]
@@ -50,6 +49,4 @@ def configure_logging(settings: Settings) -> None:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers = []
         uvicorn_logger.propagate = True
-        # O uvicorn fixa esses loggers em INFO. Como o logger filtra antes de
-        # propagar, sem esta linha um ML_LOG_LEVEL=DEBUG nunca veria o DEBUG dele.
         uvicorn_logger.setLevel(settings.log_level)
