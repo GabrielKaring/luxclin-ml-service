@@ -90,10 +90,16 @@ Quem investiga um erro em produção parte do `request_id` que o cliente recebeu
 linha com o `exception` completo. É por isso que o corpo genérico não atrapalha o diagnóstico: ele
 não esconde a informação, muda o lugar onde ela vive.
 
+**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` para quem não apresentar o
+`ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a rota responde `503`, e
+não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O `/health` segue sem
+credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do processo.
+
 ## O que ainda não existe
 
-Autenticação dos endpoints internos por service token, prevista na RN 02 da US-INFRA-006 e ainda
-sem história que a implemente. Hoje as duas rotas de processo respondem sem credencial.
+Nenhuma rota de negócio, e portanto nenhuma decisão de acesso a dado de paciente. Quando a primeira
+existir, ela precisa de **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica é
+o dado, e `require_service_token` para saber quem está pedindo.
 
 ## Quando houver modelo
 

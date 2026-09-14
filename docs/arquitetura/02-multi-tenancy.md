@@ -51,6 +51,12 @@ o valor cru, sem validar, e o publica mesmo numa requisição que a dependência
 O `/health` e o `/metrics` são as únicas exceções previstas. Qualquer rota nova que não dependa
 de `require_tenant_id` deve justificar por escrito por que não depende, no próprio PR.
 
+**Tenant e credencial são controles diferentes, e o `/metrics` mostra a diferença.** Ele não exige
+tenant, porque não devolve nada de clínica nenhuma, e exige credencial de serviço
+(`require_service_token`, em `app/core/security.py`), porque o que devolve é estado do processo e
+não interessa a quem está fora. Uma pergunta é "de qual clínica é este dado"; a outra é "quem está
+perguntando". Rota de negócio vai precisar responder às duas.
+
 ## O que já está coberto por teste
 
 `tests/test_tenancy.py` monta um app mínimo com uma rota protegida e cobre os dois caminhos:

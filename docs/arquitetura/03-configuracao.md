@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     environment: str = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
+    service_token: str = ""
 ```
 
 `os.environ` e `os.getenv` não aparecem em nenhum lugar de `app/`, e não devem passar. O motivo é
@@ -34,6 +35,13 @@ async def health(settings: Settings = Depends(get_settings)) -> HealthStatus:
 `get_settings` é decorada com `@lru_cache`, então o objeto é construído uma vez por processo. O
 efeito colateral útil é o teste: quem precisa de outra configuração troca a dependência ou limpa o
 cache, em vez de mexer em variável de ambiente do processo inteiro e contaminar os testes vizinhos.
+
+## O token de serviço
+
+`service_token` é o único campo sem padrão utilizável, e isso é proposital: um token com valor
+default vira token de produção no dia em que alguém esquecer de configurá-lo. Vazio, ele não
+autentica ninguém, e a rota que depende dele responde `503` em vez de abrir. A decisão está no ADR
+[`0010`](../adr/0010-credencial-de-servico-no-metrics.md).
 
 ## Nível de log e caixa
 

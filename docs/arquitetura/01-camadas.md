@@ -18,7 +18,7 @@ Rota (app/api/routes/)      ← valida entrada, declara response_model, delega
 Serviço (app/services/)     ← TODA a regra de aplicação
 
 Schema (app/models/)        ← contrato do dado, usado pela rota e pelo serviço
-Transversal (app/core/)     ← configuração, tenancy, log, contexto e erro
+Transversal (app/core/)     ← configuração, tenancy, credencial, log, contexto e erro
 ```
 
 As duas primeiras são um fluxo: a requisição entra pela rota e desce para o serviço. As duas de
@@ -97,7 +97,8 @@ nunca é versionado: o `.gitignore` bloqueia `*.pkl`, `*.joblib`, `*.h5`, `*.onn
 (`tenancy.py`, ver [02-multi-tenancy.md](02-multi-tenancy.md)), o log estruturado
 (`logging.py`, ver [05-lgpd-e-logs.md](05-lgpd-e-logs.md)) e o contexto de requisição
 (`request_context.py` e `middleware.py`, que dão o `request_id` a cada requisição e o publicam
-para o log) e o tratamento de erro não previsto (`errors.py`). A fronteira de dados que motiva essa
+para o log), o tratamento de erro não previsto (`errors.py`) e a credencial de serviço
+(`security.py`, ver [02-multi-tenancy.md](02-multi-tenancy.md)). A fronteira de dados que motiva essa
 separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separado.md).
 
 ## Onde entra o acesso a dado externo

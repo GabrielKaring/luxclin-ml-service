@@ -1,6 +1,9 @@
 # ADR 0008 — Métricas em JSON próprio, e o que fazer com o path `/metrics`
 
-- **Status:** Aceito
+- **Status:** Aceito. A seção "Exposição" foi superada pelo ADR
+  [0010](0010-credencial-de-servico-no-metrics.md), que fechou o `/metrics` com credencial de
+  serviço: o endpoint não responde mais sem token, e a pendência da RN 02 que o último parágrafo
+  daquela seção registra como aberta foi paga.
 - **Data:** 2026-09-14
 
 ## Contexto

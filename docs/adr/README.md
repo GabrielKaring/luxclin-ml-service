@@ -19,12 +19,13 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0007 | [Sem análise estática externa](0007-sem-analise-estatica-externa.md) | `ruff`, `mypy` e cobertura no lugar do SonarCloud |
 | 0008 | [Métricas em JSON próprio](0008-metricas-em-json-proprio.md) | Sem Prometheus, e o que fazer com o path `/metrics` |
 | 0009 | [PII fora do log por allowlist e revisão](0009-pii-em-log-por-revisao.md) | Sem mascaramento por regex, e por quê |
+| 0010 | [Credencial de serviço no `/metrics`](0010-credencial-de-servico-no-metrics.md) | Token de serviço, e por que o `/health` fica aberto |
 
 Os ADRs 0002 a 0006 decidem sobre código que **ainda não existe**: hoje o serviço tem duas rotas
 de processo, `/health` e `/metrics`, e nenhum modelo. Eles valem como contrato para as histórias de
 ML que vierem, e é contra eles que o review vai cobrar.
 
-Os ADRs 0007 a 0009 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
+Os ADRs 0007 a 0010 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
 qualidade veio da US-INFRA-005 e o resto, da US-INFRA-006. Eles registram por que o serviço recusa
 análise estática externa, por que as métricas não são Prometheus e por que o log não mascara texto.
 Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009

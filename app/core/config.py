@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # O serviço nunca fala com o banco transacional do Laravel;
     # os dados chegam pela feature store / API interna.
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
+    # Sem padrão de propósito: token com valor default vira token em produção.
+    service_token: str = ""
 
     @field_validator("log_level", mode="before")
     @classmethod

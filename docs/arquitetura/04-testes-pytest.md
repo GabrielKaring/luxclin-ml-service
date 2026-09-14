@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Quarenta e cinco casos em `tests/`, rodando com `pytest`:
+Sessenta e um casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -20,7 +20,12 @@ Quarenta e cinco casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_metrics.py` cobre o `/metrics`: os metadados vindos do `Settings`, o corpo com os
   quatro campos e nada além deles, o `uptime_seconds` crescente e a resposta `200` sem header de
-  tenant.
+  tenant, sempre com a credencial de serviço presente.
+
+- `tests/test_security.py` cobre a credencial de serviço: o `503` sem `ML_SERVICE_TOKEN`
+  configurado, o `401` para credencial ausente, esquema errado, token errado e prefixo do token
+  correto, o `200` com o token certo e com o esquema em caixa baixa, o `WWW-Authenticate` nas
+  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida.
 
 - `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
@@ -29,13 +34,16 @@ Quarenta e cinco casos em `tests/`, rodando com `pytest`:
 O `tests/conftest.py` guarda o que os arquivos compartilham: a leitura da última linha JSON emitida,
 a fábrica de logger capturado e a restauração dos loggers do uvicorn.
 
-Três casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
+Quatro casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
 distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o
 contexto não vaza entre requisições consecutivas é o que separa o log de uma clínica do log de
 outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. O terceiro é o que prova
 que o handler montado por `configure_logging` carrega o filtro de contexto: sem ele, apagar uma
 linha em `app/core/logging.py` deixaria a suíte inteira verde e o log de produção sairia sem
-`request_id`.
+`request_id`. E o quarto é o que prova que `/health` continua respondendo `200` quando o
+`/metrics` responde `503` por falta de token: a assimetria entre as duas rotas é decisão do ADR
+[`0010`](../adr/0010-credencial-de-servico-no-metrics.md), e sem esse teste um refactor bem
+intencionado uniformiza as duas e derruba o healthcheck do container.
 
 ```bash
 poetry run pytest         # rápido, sem cobertura, para iterar

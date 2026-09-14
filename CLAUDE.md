@@ -63,6 +63,7 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Por que não há SonarCloud neste serviço | [ADR 0007](docs/adr/0007-sem-analise-estatica-externa.md) |
 | Métricas em JSON e o path `/metrics` | [ADR 0008](docs/adr/0008-metricas-em-json-proprio.md) |
 | Por que o log não mascara texto | [ADR 0009](docs/adr/0009-pii-em-log-por-revisao.md) |
+| Credencial de serviço e o `/health` aberto | [ADR 0010](docs/adr/0010-credencial-de-servico-no-metrics.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.
@@ -115,6 +116,11 @@ no `pyproject.toml` é quebra de fronteira, não detalhe de implementação.
 `X-Tenant-Id`), e toda consulta à feature store carrega o `tenant_id`. Rota de negócio sem essa
 dependência vaza dado entre clínicas. As rotas de processo são a única exceção legítima, hoje
 `/health` e `/metrics`: elas devolvem metadados do próprio serviço e nada indexado por clínica.
+
+**Credencial de serviço.** Não confunda com tenant: uma diz de qual clínica é o dado, a outra diz
+quem está perguntando. Rota consumida por outro serviço depende de `require_service_token`
+(`app/core/security.py`, header `Authorization: Bearer`), que é o caso do `/metrics`. O `/health`
+fica aberto porque o `HEALTHCHECK` do container depende dele.
 
 **LGPD.** Nenhum PII (nome, CPF, telefone, e-mail, foto, prontuário) é persistido no repositório,
 devolvido em resposta que não precisa dele, ou escrito em log. Corpo de requisição nunca é logado

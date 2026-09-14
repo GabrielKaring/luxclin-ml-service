@@ -76,14 +76,18 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 
 ## Rotas
 
-| Rota | Tenant | O que devolve |
-| --- | --- | --- |
-| `GET /health` | não exige | `status`, `service`, `version` e `environment` |
-| `GET /metrics` | não exige | identidade do serviço e `uptime_seconds` do processo |
+| Rota | Tenant | Credencial | O que devolve |
+| --- | --- | --- | --- |
+| `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
+| `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
 
 As duas são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam do
 serviço, não de dado de clínica. Toda rota de negócio, quando existir, depende da dependência de
 tenant, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
+processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
+janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
 
 ## Contexto de requisição
 
@@ -109,6 +113,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
 | `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
+| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
 
 ## Fronteiras do serviço
 
