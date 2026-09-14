@@ -16,6 +16,7 @@ app/
   api/routes/      # rotas HTTP (camada de entrega)
   core/            # configuração, multi-tenant, log, contexto e tratamento de erro
   services/        # regras de aplicação
+  gateways/        # acesso a fonte externa, hoje a feature store
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
@@ -80,10 +81,18 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | --- | --- | --- | --- |
 | `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
+| `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features vigente, com `feature_date`, `feature_version` e `insufficient_data` |
 
-As duas são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam do
-serviço, não de dado de clínica. Toda rota de negócio, quando existir, depende da dependência de
-tenant, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
+do serviço, não de dado de clínica. A rota de features é de negócio e depende das duas coisas, tenant
+e credencial de serviço, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
+fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
+espera responde `504`. O mapa inteiro está no
+[ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
+`ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
+vez de imputar número sobre a média da população.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
@@ -117,7 +126,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
 | `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
-| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
+| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
 
 ## Fronteiras do serviço
 

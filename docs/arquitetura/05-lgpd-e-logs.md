@@ -36,9 +36,10 @@ individual. Versionar artefato é versionar dado de paciente por via indireta.
 registra esse limite de propósito. O `/metrics` (`app/services/metrics_service.py`) tem a mesma
 propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por clínica.
 
-**O `response_model`**, declarado nas duas rotas que existem, impede que um campo a mais no
+**O `response_model`**, declarado em todas as rotas que existem, impede que um campo a mais no
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale
-para toda rota nova.
+para toda rota nova, e vale mais na rota de features: o que a feature store devolve a mais não
+chega ao chamador, porque só o que está em `FeatureVector` (`app/models/features.py`) atravessa.
 
 **O log estruturado** (`app/core/logging.py`) emite uma linha JSON por registro, com `timestamp`,
 `level`, `logger` e `message`, mais os campos de contexto que estiverem definidos. Quando o
@@ -95,11 +96,18 @@ não esconde a informação, muda o lugar onde ela vive.
 não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O `/health` segue sem
 credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do processo.
 
-## O que ainda não existe
+## As duas guardas da rota de negócio
 
-Nenhuma rota de negócio, e portanto nenhuma decisão de acesso a dado de paciente. Quando a primeira
-existir, ela precisa de **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica é
-o dado, e `require_service_token` para saber quem está pedindo.
+A rota de features (`app/api/routes/features.py`) é a primeira decisão de acesso a dado de paciente
+do serviço, e carrega as **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica
+é o dado, e `require_service_token` para saber quem está pedindo. A credencial é dependência do
+router, então roda antes do tenant: quem não se identifica não descobre nada sobre a existência de
+clínica nenhuma.
+
+O que a rota devolve ao chamador em caso de erro é texto fixo, escrito na própria rota: nenhuma
+mensagem de exceção, corpo de resposta da fonte ou valor de feature vira `detail` de
+`HTTPException`. O mapa de erro para status está no
+[ADR 0011](../adr/0011-erro-de-dominio-para-status-http.md).
 
 ## Quando houver modelo
 

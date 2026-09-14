@@ -20,13 +20,16 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0008 | [Métricas em JSON próprio](0008-metricas-em-json-proprio.md) | Sem Prometheus, e o que fazer com o path `/metrics` |
 | 0009 | [PII fora do log por allowlist e revisão](0009-pii-em-log-por-revisao.md) | Sem mascaramento por regex, e por quê |
 | 0010 | [Credencial de serviço no `/metrics`](0010-credencial-de-servico-no-metrics.md) | Token de serviço, e por que o `/health` fica aberto |
+| 0011 | [Erro de domínio para status HTTP](0011-erro-de-dominio-para-status-http.md) | O mapa de 400, 404, 502 e 504 na rota de negócio |
 
-Os ADRs 0002 a 0006 decidem sobre código que **ainda não existe**: hoje o serviço tem duas rotas
-de processo, `/health` e `/metrics`, e nenhum modelo. Eles valem como contrato para as histórias de
-ML que vierem, e é contra eles que o review vai cobrar.
+Os ADRs 0003 a 0006 decidem sobre código que **ainda não existe**: o serviço não tem modelo, nem
+treino, nem inferência. Eles valem como contrato para as histórias de ML que vierem, e é contra
+eles que o review vai cobrar. O 0002 saiu dessa lista: o gateway que ele previa existe em
+`app/gateways/feature_store.py`, consumido pela rota de features.
 
-Os ADRs 0007 a 0010 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
-qualidade veio da US-INFRA-005 e o resto, da US-INFRA-006. Eles registram por que o serviço recusa
-análise estática externa, por que as métricas não são Prometheus e por que o log não mascara texto.
-Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009
-nomeia o ponto em que o risco muda de tamanho.
+Os ADRs 0007 a 0011 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
+qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006 e o 0011 da US-ML-001, junto da rota
+que ele descreve. Eles registram por que o serviço recusa análise estática externa, por que as
+métricas não são Prometheus, por que o log não mascara texto e como um erro do gateway vira status
+HTTP. Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e
+o 0009 nomeia o ponto em que o risco muda de tamanho.

@@ -14,6 +14,19 @@ FEATURE_STORE_TENANT_HEADER = "X-Tenant-Id"
 _SAFE_IDENTIFIER = re.compile(r"(?!\.+$)[A-Za-z0-9._-]{1,64}")
 
 
+def log_feature_store_token_status(settings: Settings) -> None:
+    """Avisa, uma vez na subida, que a chamada de saída vai sem credencial.
+
+    O aviso mora na subida, e não na chamada, pelo mesmo motivo do token de
+    entrada: dentro da requisição, uma clínica ativa viraria uma linha igual
+    a cada consulta para dizer sempre a mesma coisa.
+    """
+    if not settings.feature_store_token:
+        logger.warning(
+            "ML_FEATURE_STORE_TOKEN não configurado: a chamada à feature store sai sem credencial."
+        )
+
+
 class FeatureStoreError(RuntimeError):
     """Falha ao obter o snapshot de features.
 
@@ -24,6 +37,15 @@ class FeatureStoreError(RuntimeError):
 
 class FeatureStoreUnavailableError(FeatureStoreError):
     """A fonte não respondeu a tempo, ou respondeu algo que não é um snapshot."""
+
+
+class FeatureStoreTimeoutError(FeatureStoreUnavailableError):
+    """A fonte não respondeu dentro do teto de espera.
+
+    Subclasse da indisponibilidade porque é um caso dela, e classe própria
+    porque o chamador decide diferente: lento pede nova tentativa, quebrado
+    pede desistir.
+    """
 
 
 class ClientNotFoundError(FeatureStoreError):
@@ -61,7 +83,7 @@ class HttpFeatureStoreGateway:
             response = await self._get(url, headers)
         except httpx.TimeoutException as exc:
             logger.warning("Feature store excedeu o tempo de espera.")
-            raise FeatureStoreUnavailableError("Feature store excedeu o tempo de espera.") from exc
+            raise FeatureStoreTimeoutError("Feature store excedeu o tempo de espera.") from exc
         except (httpx.HTTPError, httpx.InvalidURL, httpx.CookieConflict) as exc:
             logger.warning("Falha de transporte com a feature store: %s.", type(exc).__name__)
             raise FeatureStoreUnavailableError("Feature store indisponível.") from exc
