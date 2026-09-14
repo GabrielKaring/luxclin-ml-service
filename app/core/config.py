@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # Sem teto de espera, uma feature store lenta segura o worker e derruba o serviço inteiro.
     feature_store_timeout_seconds: float = Field(default=5.0, gt=0)
     feature_min_history_days: int = Field(default=90, gt=0)
+    feature_store_token: str = ""
     # Sem padrão de propósito: token com valor default vira token em produção.
     service_token: str = ""
 
