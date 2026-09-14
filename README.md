@@ -113,6 +113,8 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
 | `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
+| `ML_FEATURE_STORE_TIMEOUT_SECONDS` | `5.0` | Teto de espera, em segundos, de cada chamada à feature store. |
+| `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
 | `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
 
 ## Fronteiras do serviço

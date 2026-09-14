@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     # O serviço nunca fala com o banco transacional do Laravel;
     # os dados chegam pela feature store / API interna.
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
+    # Sem teto de espera, uma feature store lenta segura o worker e derruba o serviço inteiro.
+    feature_store_timeout_seconds: float = Field(default=5.0, gt=0)
+    feature_min_history_days: int = Field(default=90, gt=0)
     # Sem padrão de propósito: token com valor default vira token em produção.
     service_token: str = ""
 
