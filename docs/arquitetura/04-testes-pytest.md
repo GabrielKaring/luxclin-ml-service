@@ -2,12 +2,19 @@
 
 ## O que a suíte é hoje
 
-Quatro casos em `tests/`, rodando com `pytest`:
+Treze casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
 - `tests/test_tenancy.py` cobre `require_tenant_id` nos dois caminhos: `400` sem o header e `200`
   com ele, ecoando o `tenant_id`.
+- `tests/test_logging.py` cobre o log estruturado: o registro sem contexto, o campo fora da
+  allowlist que não pode aparecer, o `exception` vindo do `exc_info`, o valor não serializável que
+  não pode derrubar a linha, a normalização de caixa do `ML_LOG_LEVEL` e a recusa de nível
+  inválido, mais a limpeza dos handlers do uvicorn.
+
+O caso do campo fora da allowlist é o mais importante da suíte hoje: ele é o que impede que uma
+mudança distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII.
 
 ```bash
 poetry run pytest         # rápido, sem cobertura, para iterar
@@ -58,9 +65,9 @@ de linha dá 100% num trecho cujo ramo de exceção nunca foi exercitado, que é
 quebra em produção.
 
 **Nenhum arquivo** fica fora da medição: não há `omit` configurado. `app/main.py` já é exercitado
-pelos testes que sobem o app, e é onde vão morar middleware, tratador de exceção e filtro de log,
-ou seja, o último arquivo que deveria ficar fora da conta num serviço cujo risco principal é
-vazamento.
+pelos testes que sobem o app, e é onde vão morar o middleware e o tratador de exceção, ou seja, o
+último arquivo que deveria ficar fora da conta num serviço cujo risco principal é vazamento. O
+filtro de log já existe, e mora em `app/core/logging.py`.
 
 Exclusão existe só no nível de **linha**, pelo `exclude_also` do `pyproject.toml`: `if TYPE_CHECKING:`
 e `raise NotImplementedError`, somados aos padrões do coverage (entre eles o `# pragma: no cover`).

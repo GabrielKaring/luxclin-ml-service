@@ -14,7 +14,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 ```
 app/
   api/routes/      # rotas HTTP (camada de entrega)
-  core/            # configuração e dependências transversais (multi-tenant)
+  core/            # configuração, multi-tenant e log estruturado
   services/        # regras de aplicação
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
@@ -78,6 +78,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
+| `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
 
 ## Fronteiras do serviço

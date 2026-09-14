@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     app_name: str = "luxclin-ml-service"
     version: str = "0.1.0"
     environment: str = "local"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
 ```
 
@@ -33,6 +34,17 @@ async def health(settings: Settings = Depends(get_settings)) -> HealthStatus:
 `get_settings` é decorada com `@lru_cache`, então o objeto é construído uma vez por processo. O
 efeito colateral útil é o teste: quem precisa de outra configuração troca a dependência ou limpa o
 cache, em vez de mexer em variável de ambiente do processo inteiro e contaminar os testes vizinhos.
+
+## Nível de log e caixa
+
+`log_level` é um `Literal` com os cinco níveis do `logging`, e não uma `str` livre: um valor
+inválido reprova na subida do processo, com erro de validação do Pydantic, em vez de estourar lá
+dentro do `setLevel` ou passar despercebido.
+
+O `Literal` sozinho traria um efeito indesejado: `ML_LOG_LEVEL=info`, em minúscula, seria recusado.
+Por isso um `field_validator(mode="before")` normaliza a caixa antes da validação. `info`, `Info` e
+`INFO` são o mesmo nível; `verbose` continua sendo erro. O modo `before` é o que permite isso, já
+que um validador `after` só receberia o valor depois de o `Literal` já o ter reprovado.
 
 ## Variável nova
 

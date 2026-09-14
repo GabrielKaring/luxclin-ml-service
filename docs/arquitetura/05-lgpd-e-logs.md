@@ -39,21 +39,38 @@ registra esse limite de propósito.
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale
 para toda rota nova.
 
+**O log estruturado** (`app/core/logging.py`) emite uma linha JSON por registro, com `timestamp`,
+`level`, `logger` e `message`, mais os campos de contexto que estiverem definidos. Quando o
+registro carrega uma exceção, entra também um campo `exception` com o traceback formatado: ele é
+escrito no log do serviço, nunca devolvido ao chamador, e é a razão de o item que resta abaixo
+existir. A proteção está
+na forma da lista: `ALLOWED_CONTEXT_FIELDS` é uma **allowlist**, não uma lista de bloqueio. Só
+`request_id` e `tenant_id` atravessam; qualquer outro campo passado por `extra` é descartado sem
+aparecer no log. A diferença importa porque os dois desenhos erram de lados opostos: uma lista de
+bloqueio erra por omissão, deixando passar o campo que ninguém previu, e a allowlist erra por
+excesso, engolindo um campo legítimo que ninguém declarou. Num serviço sob LGPD, o segundo erro é o
+que se quer ter.
+
+O descarte é silencioso de propósito. Avisar "campo X descartado" inundaria o log e, pior, o nome
+do campo descartado pode ele próprio ser o vazamento: um `extra={"cpf": ...}` viraria uma linha
+dizendo que havia um CPF ali. Adicionar campo de contexto é, portanto, decisão consciente: entra em
+`ALLOWED_CONTEXT_FIELDS` e passa por revisão.
+
+## O limite do que o mecanismo protege
+
+A allowlist protege o **contexto** do registro, não a **mensagem**. O `message` sai do
+`record.getMessage()`, que interpola os argumentos do log: escrever
+`logger.info("paciente %s", nome)` coloca o nome na linha, e nenhum filtro deste desenho o impede.
+
+Isso é deliberado. Redigir a mensagem por expressão regular, procurando CPF, telefone e e-mail,
+custa processamento em todo registro, erra em qualquer formato não previsto e produz o pior efeito
+de todos: a sensação de que logar PII está protegido, o que relaxa justamente a revisão que hoje é
+o controle real. **Passar PII como argumento de log é proibido por revisão, não por mecanismo.**
+
 ## O que ainda não existe
 
-Não há configuração de logging no serviço. Não existe log estruturado, não existe filtro de
-redação, e a variável `environment` do `Settings` ainda não é consumida para ajustar verbosidade.
-Isso significa que, hoje, o que impede PII em log é convenção e revisão, não mecanismo.
-
-Três coisas precisam nascer junto com o primeiro log de verdade, e é justo cobrá-las na história
-que o introduzir:
-
-1. **Formato estruturado** (JSON) com campos fixos: `timestamp`, `level`, `request_id`,
-   `tenant_id`, e nada de PII.
-2. **Erro sem stack trace para o chamador** fora do ambiente local. Stack trace vaza caminho de
-   arquivo, versão de biblioteca e, com frequência, o valor que causou a exceção.
-3. **Redação no ponto de saída**, não na confiança de quem chama. Filtro que remove chave conhecida
-   protege o `logger.info` distraído; combinado com revisão, protege o resto.
+Erro sem stack trace para o chamador fora do ambiente local. Stack trace vaza caminho de arquivo,
+versão de biblioteca e, com frequência, o valor que causou a exceção.
 
 ## Quando houver modelo
 
