@@ -60,9 +60,10 @@ poetry run pytest --cov   # suíte com relatório de cobertura (mínimo de 85%)
 ## Qualidade
 
 ```bash
-poetry run ruff check .          # lint
-poetry run ruff format .         # formatação
-poetry run mypy                  # type-check estrito
+poetry run ruff check .            # lint
+poetry run ruff format .           # formata os arquivos
+poetry run ruff format --check .   # só verifica a formatação, sem reescrever
+poetry run mypy                    # type-check estrito
 ```
 
 ## Configuração

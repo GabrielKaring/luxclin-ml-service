@@ -25,10 +25,19 @@ docker compose down -v                              # derruba
 `pytest --cov`, que é o comando com o gate de 85% e o que o CI deve chamar: colocar `--cov` no
 `addopts` faria toda execução parcial (`pytest tests/test_health.py`) reprovar por cobertura baixa.
 
-O Poetry pode não estar instalado no host. Nesse caso rode pelo container
-(`docker compose run --rm ml-service pytest`) e diga qual runner usou ao reportar resultado de
-suíte. O `poetry.lock` é versionado: ao mexer em dependência, atualize o lock no **mesmo commit** e
-confira com `poetry check --lock`, senão o build do container e a máquina do dev divergem.
+O Poetry pode não estar instalado no host. Nesse caso rode num container descartável, e diga qual
+runner usou ao reportar resultado de suíte:
+
+```bash
+docker run --rm -v "$PWD":/w -w /w -e POETRY_CACHE_DIR=/tmp/pc -e HOME=/tmp \
+  python:3.12-slim sh -c 'pip install -q poetry==2.1.1 && poetry install && poetry run pytest'
+```
+
+A imagem do `docker compose` **não** serve para isso: ela instala com `--only main`, sem o grupo de
+desenvolvimento onde o `pytest` vive, e o `.dockerignore` deixa `tests/` fora do contexto de build.
+
+O `poetry.lock` é versionado: ao mexer em dependência, atualize o lock no **mesmo commit** e confira
+com `poetry check --lock`, senão o build do container e a máquina do dev divergem.
 
 ## Documentação
 
@@ -115,7 +124,8 @@ aplicação vive em `app/services/`. Schema Pydantic em `app/models/`. Dependên
 nem `HTTPException` nela, para que seja testável sem HTTP.
 
 **Configuração.** Só por `Settings` (`app/core/config.py`), prefixo `ML_`. Nunca `os.environ`
-espalhado pelo código, nunca segredo hardcoded. Variável nova entra também no `.env.example`.
+espalhado pelo código, nunca segredo hardcoded. Variável nova são três passos no mesmo commit:
+campo tipado em `Settings`, entrada no `.env.example` e linha na tabela de variáveis do `README.md`.
 
 **Tipagem.** Type hint explícito em toda função. `mypy` estrito; `Any` só com motivo escrito.
 
