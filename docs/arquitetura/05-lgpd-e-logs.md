@@ -81,10 +81,20 @@ custa processamento em todo registro, erra em qualquer formato não previsto e p
 de todos: a sensação de que logar PII está protegido, o que relaxa justamente a revisão que hoje é
 o controle real. **Passar PII como argumento de log é proibido por revisão, não por mecanismo.**
 
+**O erro não tratado** (`app/core/errors.py`) responde `500` com corpo genérico mais o
+`request_id`. Stack trace vaza caminho de arquivo, versão de biblioteca e, com frequência, o valor
+que causou a exceção, então ele fica no log do servidor e não na resposta. O tipo e a mensagem da
+exceção só aparecem no corpo quando `ML_ENVIRONMENT=local`, que é onde quem lê a resposta é a mesma
+pessoa que roda o serviço.
+
+Quem investiga um erro em produção parte do `request_id` que o cliente recebeu e acha, no log, a
+linha com o `exception` completo. É por isso que o corpo genérico não atrapalha o diagnóstico: ele
+não esconde a informação, muda o lugar onde ela vive.
+
 ## O que ainda não existe
 
-Erro sem stack trace para o chamador fora do ambiente local. Stack trace vaza caminho de arquivo,
-versão de biblioteca e, com frequência, o valor que causou a exceção.
+Autenticação dos endpoints internos por service token, prevista na RN 02 da US-INFRA-006 e ainda
+sem história que a implemente. Hoje as duas rotas de processo respondem sem credencial.
 
 ## Quando houver modelo
 

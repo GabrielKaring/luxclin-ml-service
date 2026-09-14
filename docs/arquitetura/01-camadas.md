@@ -18,7 +18,7 @@ Rota (app/api/routes/)      ← valida entrada, declara response_model, delega
 Serviço (app/services/)     ← TODA a regra de aplicação
 
 Schema (app/models/)        ← contrato do dado, usado pela rota e pelo serviço
-Transversal (app/core/)     ← configuração, tenancy, log e contexto da requisição
+Transversal (app/core/)     ← configuração, tenancy, log, contexto e erro
 ```
 
 As duas primeiras são um fluxo: a requisição entra pela rota e desce para o serviço. As duas de
@@ -55,9 +55,11 @@ def build_health_status(settings: Settings) -> HealthStatus:
 O motivo é testabilidade, e é verificável: `build_health_status` recebe um `Settings` e devolve um
 `HealthStatus`, então dá para exercitá-la sem cliente HTTP, sem servidor e sem event loop.
 
-Nenhum serviço sinaliza erro hoje, então não existe exceção de domínio no repositório e `app/main.py`
-não registra nenhum `exception_handler`. O único `HTTPException` do código está em
-`app/core/tenancy.py`, que é borda e não camada de serviço. Quando a primeira regra precisar
+Nenhum serviço sinaliza erro hoje, então não existe exceção de domínio no repositório. O que existe
+é a rede embaixo de tudo: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma qualquer
+exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o lugar de
+traduzir regra em status. O único `HTTPException` do código está em `app/core/tenancy.py`, que é
+borda e não camada de serviço. Quando a primeira regra precisar
 recusar algo, a decisão de como traduzir erro de domínio em status HTTP vira ADR antes de virar
 código: `HTTPException` dentro do serviço amarraria a regra ao transporte e desfaria o que esta
 seção garante.
@@ -95,7 +97,7 @@ nunca é versionado: o `.gitignore` bloqueia `*.pkl`, `*.joblib`, `*.h5`, `*.onn
 (`tenancy.py`, ver [02-multi-tenancy.md](02-multi-tenancy.md)), o log estruturado
 (`logging.py`, ver [05-lgpd-e-logs.md](05-lgpd-e-logs.md)) e o contexto de requisição
 (`request_context.py` e `middleware.py`, que dão o `request_id` a cada requisição e o publicam
-para o log). A fronteira de dados que motiva essa
+para o log) e o tratamento de erro não previsto (`errors.py`). A fronteira de dados que motiva essa
 separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separado.md).
 
 ## Onde entra o acesso a dado externo
