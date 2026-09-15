@@ -58,6 +58,8 @@ def buscar(
 
 
 SNAPSHOT_VALIDO: dict[str, object] = {
+    "tenant_id": "tenant-1",
+    "client_id": "cliente-1",
     "feature_date": "2026-09-01",
     "feature_version": "v1",
     "history_days": 120,
@@ -138,6 +140,19 @@ def test_corpo_com_campo_faltando_vira_indisponibilidade_sem_expor_causa(
 
     assert excinfo.value.__cause__ is None
     assert "Fulana de Tal" not in caplog.text
+
+
+@pytest.mark.parametrize("campo_ausente", ["tenant_id", "client_id"])
+def test_resposta_sem_identidade_do_snapshot_vira_indisponibilidade_e_nao_erro_interno(
+    campo_ausente: str,
+) -> None:
+    payload_sem_identidade = {
+        chave: valor for chave, valor in SNAPSHOT_VALIDO.items() if chave != campo_ausente
+    }
+    gateway, _ = gateway_com_transporte(resposta_json(200, payload_sem_identidade))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar(gateway, "tenant-1", "cliente-1")
 
 
 def test_corpo_que_nao_e_json_vira_indisponibilidade_sem_expor_causa() -> None:

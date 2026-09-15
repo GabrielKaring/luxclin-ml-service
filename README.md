@@ -98,7 +98,9 @@ data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado est�
 
 Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
 fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
-espera responde `504`. O mapa inteiro está no
+espera responde `504`. Também responde `502` o snapshot que **não corresponde ao pedido**: o serviço
+confere a clínica e o cliente declarados pela fonte contra os que foram pedidos, e recusa em vez de
+servir o vetor de outra pessoa rotulado com o identificador pedido. O mapa inteiro está no
 [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
 `ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
 vez de imputar número sobre a média da população.

@@ -17,6 +17,19 @@ e-mail, endereço, foto, conteúdo de prontuário, e o corpo da requisição int
 resultado agregado. Sem o `tenant_id` não há como investigar um incidente por clínica, então ele é
 justamente o campo que deve estar lá.
 
+Uma linha existe só por causa dessa distinção. Quando a fonte devolve snapshot de outra clínica ou
+de outra pessoa, `app/services/feature_service.py` registra um aviso e recusa. A mensagem nomeia
+**qual** eixo divergiu — `tenant_id`, `client_id`, ou os dois — e **nenhum dos valores**: nome de
+campo é esquema, e o valor suspeito não precisa ser escrito para o incidente ser encontrado. A
+correlação vem do `request_id`, que está sempre no registro; o `tenant_id` entra quando passa pela
+sanitização descrita abaixo, e a requisição com tenant fora de forma é justamente a que tem mais
+chance de não o ter no log.
+
+O motivo de essa recusa logar não é ser a única que loga — o gateway já registra timeout, falha de
+transporte, status de erro e corpo fora do contrato. É ser a única que pode significar dado de uma
+clínica chegando a outra, e o operador precisa saber que aconteceu. O ADR
+[`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md) registra a decisão.
+
 O corpo da requisição merece menção própria porque o vazamento acontece pela porta mais inocente:
 o `logger.debug(payload)` que alguém escreve para depurar e ninguém remove. É por isso que o lint
 do projeto tem a família `T20` ligada, que barra `print` no código. Ela não cobre `logger`, e por
@@ -129,9 +142,10 @@ cumprido em quatro pontos, todos verificáveis no código:
   paciente, e o `__cause__` a levaria inteira para o campo `exception` do log.
 - **Nenhum `detail` deriva de exceção**, que é o parágrafo acima.
 - **O log de completude não nomeia feature nula.** `app/services/feature_completeness.py` registra
-  fração, mínimo e contagens. Nome de feature isolado é esquema, mas "esta veio nula para este
-  cliente" é propriedade da paciente, correlacionável ao `client_id` pelo `request_id`, e num
-  domínio clínico é dado de saúde inferido sem escrever valor.
+  fração, mínimo, contagens, o histórico em dias que veio do snapshot e a janela mínima aplicada.
+  Nenhum deles é valor de feature. Nome de feature isolado é esquema, mas
+  "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao `client_id` pelo
+  `request_id`, e num domínio clínico é dado de saúde inferido sem escrever valor.
 
 O aviso de completude tem uma limitação conhecida, e ela é de observabilidade, não de LGPD: ele sai
 **por requisição**, então uma materialização quebrada no Laravel gera volume proporcional ao

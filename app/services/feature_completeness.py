@@ -16,8 +16,15 @@ def completeness(values: FeatureValues) -> float:
     return _count_filled(values) / len(values)
 
 
-def log_completeness(values: FeatureValues, minimum: float, *, history_is_sufficient: bool) -> None:
-    """Registra quanto do vetor veio preenchido, em número agregado e nada mais.
+def log_completeness(
+    values: FeatureValues,
+    minimum: float,
+    *,
+    history_is_sufficient: bool,
+    history_days: int,
+    minimum_history_days: int,
+) -> None:
+    """Registra quanto do vetor veio preenchido, e a janela que o qualificou.
 
     Quais features vieram nulas fica fora da linha de propósito. Nome de feature
     isolado é esquema, mas "esta veio nula para este cliente" é propriedade da
@@ -30,6 +37,15 @@ def log_completeness(values: FeatureValues, minimum: float, *, history_is_suffic
     suficiente, que é o sintoma de materialização quebrada. Cliente novo ou
     esparso cai no caminho normal, porque avisar sobre ele em toda requisição
     ensinaria a equipe a filtrar o nível inteiro.
+
+    A janela entra na linha nos dois lados, o histórico que veio e o mínimo
+    aplicado, porque é a comparação entre eles que decide `insufficient_data`, e
+    o `feature_version` do snapshot não cobre nenhum dos dois: ele descreve a
+    definição de features da origem, não a configuração deste processo. Sem os
+    dois números, um vetor arquivado não é reconstituível — a mesma entrada, na
+    mesma data, com a mesma versão de feature, pode ter sido servida ou recusada
+    dependendo de uma variável de ambiente que ninguém registrou. Nenhum dos
+    dois escreve valor de feature, que é a linha que este módulo não cruza.
     """
     total = len(values)
     filled = _count_filled(values)
@@ -38,16 +54,25 @@ def log_completeness(values: FeatureValues, minimum: float, *, history_is_suffic
     level = logging.WARNING if unexpected_gap else logging.INFO
 
     if not total:
-        logger.log(level, "Vetor sem nenhuma feature: não há completude a medir.")
+        logger.log(
+            level,
+            "Vetor sem nenhuma feature: não há completude a medir. "
+            "Histórico de %d dias para janela mínima de %d.",
+            history_days,
+            minimum_history_days,
+        )
         return
 
     logger.log(
         level,
-        "Completude do vetor: %.2f (mínimo %.2f), %d de %d features preenchidas.",
+        "Completude do vetor: %.2f (mínimo %.2f), %d de %d features preenchidas, "
+        "histórico de %d dias para janela mínima de %d.",
         ratio,
         minimum,
         filled,
         total,
+        history_days,
+        minimum_history_days,
     )
 
 

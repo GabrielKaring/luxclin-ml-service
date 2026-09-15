@@ -29,7 +29,7 @@ No tipo, `None` significa ausência e não zero medido — a regra está na
 
 | Campo | O que significa |
 |---|---|
-| `client_id` | O identificador interno do cliente, o mesmo recebido no path da rota |
+| `client_id` | O identificador interno do cliente, o que a fonte declarou — conferido contra o pedido, não copiado dele |
 | `feature_date` | A data de corte do snapshot, sempre a que a fonte informou, nunca a que foi pedida |
 | `feature_version` | A definição de feature vigente naquele snapshot, propagada da fonte sem ser calculada aqui |
 | `insufficient_data` | Verdadeiro quando o histórico do cliente não alcança a janela mínima; então `values` vem vazio |
@@ -58,9 +58,10 @@ de servidos com a flag ligada. Não existe vetor meio servido.
 ## Completude
 
 [`feature_completeness.py`](../../app/services/feature_completeness.py) registra em log a **fração
-preenchida** do vetor contra o mínimo de `ML_FEATURE_MIN_COMPLETENESS`, com as contagens. A linha
-sobe a aviso apenas quando há histórico suficiente e a fração fica abaixo do mínimo, que é o sintoma
-de materialização quebrada; cliente novo ou esparso fica no nível informativo.
+preenchida** do vetor contra o mínimo de `ML_FEATURE_MIN_COMPLETENESS`, com as contagens, mais o
+histórico em dias que veio do snapshot e a janela mínima aplicada. A linha sobe a aviso apenas
+quando há histórico suficiente e a fração fica abaixo do mínimo, que é o sintoma de materialização
+quebrada; cliente novo ou esparso fica no nível informativo.
 
 A linha **não nomeia** a feature que veio nula, e a omissão é deliberada: nome de feature isolado é
 esquema, mas "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao

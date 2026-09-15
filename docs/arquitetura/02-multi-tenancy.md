@@ -36,6 +36,13 @@ parâmetro obrigatório ao `fetch_snapshot` do gateway (`app/gateways/feature_st
 à feature store no header `X-Tenant-Id`. O identificador do cliente sozinho nunca endereça a
 consulta, e é isso que impede uma clínica de ler o dado de outra.
 
+A ida tem uma contrapartida na volta. A camada de serviço confere o `tenant_id` e o `client_id` que
+a **fonte** declara no snapshot contra os que foram pedidos, e recusa a resposta com `502` se
+divergirem, pelo ADR [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md). É a única
+guarda do serviço que **detecta** dado de uma clínica chegando a outra, em vez de apenas exigir que
+o tenant seja declarado: sem ela, uma fonte que ignore o header, resolva o tenant pelo token ou
+erre um `join` entregaria o vetor de outra clínica rotulado com a pedida, e nada quebraria.
+
 As rotas de processo, `/health` (`app/api/routes/health.py`) e `/metrics`
 (`app/api/routes/metrics.py`), legitimamente **não** exigem tenant: ambas falam do processo,
 devolvendo status, nome, versão, ambiente e tempo de vida, e nada mais. Um health check que
@@ -82,6 +89,9 @@ porta hoje". Restam:
    `ML_SERVICE_TOKEN` antes de qualquer rota de negócio. O que não é verificado é a **clínica que
    ele afirma**: o `X-Tenant-Id` é aceito como veio, então um chamador legítimo com a credencial
    certa pode pedir dado de qualquer tenant. Autenticar quem pergunta não é o mesmo que provar de
-   quem é o dado, e amarrar os dois é decisão de contrato com o Laravel, ainda não tomada.
+   quem é o dado, e amarrar os dois é decisão de contrato com o Laravel, ainda não tomada. A
+   conferência da clínica declarada pela **fonte**, descrita em "Onde ela guarda a porta hoje", não
+   fecha esta lacuna: ela prova de quem a fonte diz que é o dado, não que o chamador tinha direito a
+   pedi-lo.
 2. **Separação no treino.** Modelo treinado com dado de várias clínicas exige decisão explícita
    sobre o que é agregado legítimo e o que é vazamento entre tenants.

@@ -1,9 +1,12 @@
+import logging
 from datetime import date
 from typing import Protocol
 
 from app.core.config import Settings
 from app.models.features import FeatureSnapshot, FeatureVector
 from app.services.feature_completeness import log_completeness
+
+logger = logging.getLogger(__name__)
 
 
 class FutureFeatureDateError(ValueError):
@@ -23,6 +26,16 @@ class FeatureDateNotHonoredError(RuntimeError):
     conteúdo dela que viola o pedido. Entregar esse vetor seria servir feature
     calculada sobre informação posterior ao corte, que é vazamento temporal sem
     nada quebrar — o modo de falha mais caro, porque o número sai plausível.
+    """
+
+
+class SnapshotIdentityMismatchError(RuntimeError):
+    """A fonte devolveu o snapshot de outra clínica ou de outra pessoa.
+
+    Mesma natureza de `FeatureDateNotHonoredError`, e consequência pior: uma
+    data errada estraga a resposta, uma identidade errada a atribui a quem não
+    é. Servir esse vetor é entregar o histórico de uma paciente rotulado com o
+    nome de outra, sem que nada quebre e sem que o número pareça estranho.
     """
 
 
@@ -68,15 +81,18 @@ async def get_feature_vector(
     snapshot = await source.fetch_snapshot(
         tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
     )
+    _require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
     _require_honored_date(snapshot, feature_date)
     has_enough_history = snapshot.history_days >= settings.feature_min_history_days
     log_completeness(
         snapshot.values,
         settings.feature_min_completeness,
         history_is_sufficient=has_enough_history,
+        history_days=snapshot.history_days,
+        minimum_history_days=settings.feature_min_history_days,
     )
     return FeatureVector(
-        client_id=client_id,
+        client_id=snapshot.client_id,
         feature_date=snapshot.feature_date,
         feature_version=snapshot.feature_version,
         insufficient_data=not has_enough_history,
@@ -100,8 +116,60 @@ def _reject_future_date(feature_date: date | None) -> None:
         raise FutureFeatureDateError("feature_date não pode ser posterior a hoje.")
 
 
+def _require_matching_identity(
+    snapshot: FeatureSnapshot, *, tenant_id: str, client_id: str
+) -> None:
+    """Confere que o snapshot recebido é da clínica e da pessoa que foram pedidas.
+
+    É a mesma guarda que `_require_honored_date` faz para a data, no eixo que
+    importa mais. A comparação aqui é de igualdade, e não de ordem: não existe
+    snapshot legitimamente de outra clínica ou de outro cliente, como existe
+    snapshot legitimamente anterior à data pedida.
+
+    Só o consumidor pode fazer esta conferência, porque só ele sabe o que foi
+    pedido. A mensagem não cita nenhum dos dois valores: o `detail` da rota vira
+    resposta, e um identificador de paciente não vai para o corpo de um erro.
+
+    A recusa é logada porque é o único modo de falha que pode significar dado
+    de uma clínica chegando a outra, e o operador precisa saber que aconteceu.
+    Não é a única que loga — o gateway registra timeout, falha de transporte,
+    status de erro e corpo fora do contrato —, mas sem esta linha ela ficaria
+    indistinguível do `502` de corte não honrado, que o `README` manda esperar
+    enquanto a fonte não aceitar data. A linha nomeia o eixo que divergiu, e só
+    o eixo: `tenant_id` trocado é dado cruzando clínica, `client_id` trocado é
+    a paciente errada dentro da mesma clínica, e responder a essas duas com a
+    mesma linha obrigaria a investigar a mais grave sem saber que ela
+    aconteceu. Nome de campo é esquema; nenhum dos valores é escrito.
+
+    A correlação vem do `request_id`, que está sempre no registro. O `tenant_id`
+    entra quando passa pela sanitização do contexto, e a requisição com tenant
+    fora de forma é justamente a que tem mais chance de não o ter no log.
+    """
+    mismatched_fields = [
+        field
+        for field, requested, received in (
+            ("tenant_id", tenant_id, snapshot.tenant_id),
+            ("client_id", client_id, snapshot.client_id),
+        )
+        if requested != received
+    ]
+    if mismatched_fields:
+        logger.warning(
+            "A fonte devolveu snapshot que não corresponde ao pedido: %s.",
+            ", ".join(mismatched_fields),
+        )
+        raise SnapshotIdentityMismatchError(
+            "A fonte devolveu snapshot que não corresponde ao pedido."
+        )
+
+
 def _require_honored_date(snapshot: FeatureSnapshot, feature_date: date | None) -> None:
     """Confere que o snapshot recebido respeita o corte pedido.
+
+    Roda depois da conferência de identidade, de propósito: conferir a data de um
+    documento antes de conferir que o documento é da pessoa certa é a ordem
+    invertida da pergunta, e faria a suspeita de vazamento entre clínicas sair
+    com a mensagem de data.
 
     A comparação é `>`, e não `!=`: o vigente numa data pode legitimamente ser
     anterior a ela, porque nem todo dia gera materialização. O que não pode é

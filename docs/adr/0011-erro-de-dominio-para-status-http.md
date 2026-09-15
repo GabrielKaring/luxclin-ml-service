@@ -34,6 +34,7 @@ O gateway e a camada de serviço levantam erro de domínio, nenhum dos dois trad
 | `FeatureStoreTimeoutError` | gateway | `504` | A fonte não respondeu a tempo. Repetir pode funcionar. |
 | `FeatureStoreUnavailableError` | gateway | `502` | A fonte respondeu errado, ou não respondeu. O defeito é dela. |
 | `FeatureDateNotHonoredError` | serviço | `502` | A resposta chegou bem formada e ignorou o corte pedido. O defeito é dela. |
+| `SnapshotIdentityMismatchError` | serviço | `502` | A resposta é de outra clínica ou de outra pessoa. O defeito é dela, e é o mais grave. |
 
 Decorre daí:
 
@@ -56,10 +57,19 @@ Decorre daí:
    entrou, a camada de serviço passou a ter recusas próprias, e elas seguem a mesma costura: erro de
    domínio levantado onde a regra mora, sem `HTTPException`, traduzido na rota. A origem muda o
    diagnóstico, não o mecanismo — por isso a tabela passou a dizer de onde cada erro vem.
-7. **Fonte que ignora um parâmetro é defeito dela, não pedido inválido.** `FeatureDateNotHonoredError`
+7. **Identidade é conferida antes da data, e a recusa é logada.** `SnapshotIdentityMismatchError`
+   é `502` pelo mesmo motivo do erro de corte — a resposta chegou inteira e o conteúdo dela viola o
+   pedido —, e vem antes dele na ordem das guardas: conferir a data de um documento antes de
+   conferir que o documento é da pessoa certa é a ordem invertida da pergunta. Não é `409`, porque
+   não há conflito a resolver do lado do chamador, nem `500`, porque o defeito não é deste serviço.
+   É a única tradução que a camada de serviço acompanha de linha de log, porque é a única
+   que pode significar dado de uma clínica chegando a outra. O gateway já loga timeout, falha de
+   transporte, status de erro e corpo fora do contrato, então o `502` de fonte indisponível é
+   distinguível; o de corte não honrado é que era o silencioso.
+8. **Fonte que ignora um parâmetro é defeito dela, não pedido inválido.** `FeatureDateNotHonoredError`
    é `502` e não `400`: quem pediu pediu certo, e repetir igual vai falhar igual até o outro lado ser
    corrigido. Devolver `400` mandaria o chamador procurar erro no próprio pedido.
-8. **Dado insuficiente não é erro.** Histórico abaixo do mínimo responde `200` com
+9. **Dado insuficiente não é erro.** Histórico abaixo do mínimo responde `200` com
    `insufficient_data` verdadeiro, como manda o ADR
    [0004](0004-validacao-temporal-sem-vazamento.md). Transformar cold start em `404` faria o chamador
    tratar "não tenho base para responder" como "esse cliente não existe", que são coisas diferentes.
@@ -84,7 +94,7 @@ Decorre daí:
 escrito antes do segundo endpoint copiar o primeiro; e `500` passa a significar exatamente uma coisa,
 caso não decidido.
 
-**Negativas:** são seis classes de erro para manter em vez de uma, e cada endpoint novo paga o
-custo de mapear as suas; a separação entre `502` e `504` só tem valor se o chamador realmente tratar
-os dois de forma diferente, e se o Laravel tratar os dois igual, a distinção vira trabalho sem
-retorno até alguém usá-la.
+**Negativas:** é uma classe de erro por caso decidido, em vez de uma genérica, e cada endpoint
+novo paga o custo de mapear as suas; a separação entre `502` e `504` só tem valor se o chamador
+realmente tratar os dois de forma diferente, e se o Laravel tratar os dois igual, a distinção vira
+trabalho sem retorno até alguém usá-la.

@@ -13,8 +13,15 @@ class FeatureSnapshot(BaseModel):
     renomeado do outro lado quebre em um arquivo só. `history_days` vem de lá
     porque só a fonte sabe desde quando existe histórico do cliente; quem decide
     se essa janela é suficiente é a camada de serviço.
+
+    `tenant_id` e `client_id` existem para que o snapshot diga **de quem ele é**,
+    e não para serem lidos: são conferidos contra o que foi pedido e nunca
+    servidos sem conferência. Sem eles a resposta é indistinguível de uma sobre
+    outra clínica ou outra paciente.
     """
 
+    tenant_id: str
+    client_id: str
     feature_date: date
     feature_version: str
     history_days: int = Field(ge=0)

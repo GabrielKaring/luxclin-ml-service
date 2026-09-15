@@ -54,8 +54,12 @@ class FakeFeatureSource:
         return self._snapshot
 
 
-def snapshot_valido(history_days: int = 120) -> FeatureSnapshot:
+def snapshot_valido(
+    history_days: int = 120, *, tenant_id: str = "clinica-1", client_id: str = CLIENT_ID
+) -> FeatureSnapshot:
     return FeatureSnapshot(
+        tenant_id=tenant_id,
+        client_id=client_id,
         feature_date=date(2026, 9, 1),
         feature_version="v1",
         history_days=history_days,
@@ -227,7 +231,7 @@ def test_sem_credencial_nao_revela_nada_sobre_tenant_ausente(
 def test_tenant_id_recebido_no_header_e_o_que_chega_ao_gateway(
     client_autenticado: TestClient,
 ) -> None:
-    fonte = FakeFeatureSource(snapshot=snapshot_valido())
+    fonte = FakeFeatureSource(snapshot=snapshot_valido(tenant_id="clinica-especifica-42"))
     sobrescreve_fonte(fonte)
 
     resposta = client_autenticado.get(
@@ -302,6 +306,26 @@ def test_snapshot_posterior_ao_corte_pedido_responde_502(
     )
 
     assert resposta.status_code == 502
+
+
+def test_snapshot_de_outra_clinica_ou_paciente_responde_502_sem_expor_identificadores(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(
+        FakeFeatureSource(
+            snapshot=snapshot_valido(tenant_id="outra-clinica", client_id="outra-paciente")
+        )
+    )
+
+    resposta = client_autenticado.get(
+        f"/api/ml/features/{CLIENT_ID}", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 502
+    corpo = resposta.json()
+    assert corpo["detail"] == "Feature store devolveu dado que não corresponde ao pedido."
+    assert "outra-clinica" not in resposta.text
+    assert "outra-paciente" not in resposta.text
 
 
 @pytest.mark.parametrize("feature_date_invalido", ["ontem", "2026-13-40"])

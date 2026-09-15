@@ -19,6 +19,7 @@ from app.services.feature_service import (
     FeatureDateNotHonoredError,
     FeatureSource,
     FutureFeatureDateError,
+    SnapshotIdentityMismatchError,
     get_feature_vector,
 )
 
@@ -62,8 +63,8 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_404_NOT_FOUND: {"description": "Cliente sem features nesta clínica."},
     status.HTTP_502_BAD_GATEWAY: {
         "description": (
-            "Feature store falhou, respondeu fora do contrato, "
-            "ou ignorou a data de corte pedida."
+            "Feature store falhou, respondeu fora do contrato, ignorou a data de corte pedida, "
+            "ou devolveu snapshot que não corresponde ao pedido."
         )
     },
     status.HTTP_503_SERVICE_UNAVAILABLE: {
@@ -101,6 +102,11 @@ async def read_features(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Feature store não respeitou a data de corte pedida.",
+        ) from exc
+    except SnapshotIdentityMismatchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Feature store devolveu dado que não corresponde ao pedido.",
         ) from exc
     except ClientNotFoundError as exc:
         raise HTTPException(

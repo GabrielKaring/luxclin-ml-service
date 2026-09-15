@@ -68,6 +68,7 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Erro de domínio traduzido em status HTTP | [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md) |
 | Data de corte pedida à feature store | [ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md) |
 | O que qualquer feature tem de respeitar para entrar no vetor | [ADR 0013](docs/adr/0013-contrato-do-vetor-antes-do-conjunto-de-features.md) |
+| Identidade do snapshot conferida contra o pedido | [ADR 0014](docs/adr/0014-identidade-conferida-na-resposta-da-fonte.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.

@@ -69,8 +69,8 @@ Cento e cinquenta e quatro casos em `tests/`, rodando com `pytest`:
   `feature_version` no corpo, os quatro mapeamentos de erro de origem gateway do ADR
   [`0011`](../adr/0011-erro-de-dominio-para-status-http.md), o `500` da exceção base sem tradução, a
   fronteira do cold start, as duas guardas, o gateway real que o provider devolve ligado ao cliente
-  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente. Do corte temporal cobre os
-  outros dois mapeamentos daquela tabela, os de origem serviço: o `400` da data futura e o `502` do
+  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente. Dos três mapeamentos de origem
+  serviço daquela tabela, cobre: o `400` da data futura e o `502` do
   snapshot fora do corte. Há também um caso de `422` para `feature_date` fora do formato ISO, que
   fixa só o status: data malformada é erro de entrada e não `500`. Ele se sobrepõe ao "não testa o
   framework" mais abaixo, e a sobreposição é reconhecida em vez de justificada: o tipo declarado já
