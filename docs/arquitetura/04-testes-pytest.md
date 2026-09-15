@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Cento e cinquenta e quatro casos em `tests/`, rodando com `pytest`:
+Cento e setenta e quatro casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -29,7 +29,9 @@ Cento e cinquenta e quatro casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
-  corpo em produção e a linha de log com `request_id` e `exception` do mesmo id.
+  corpo em produção e a linha de log com `request_id` e `exception` do mesmo id. Cobre também a
+  exceção que acontece depois de a resposta já ter começado a ser enviada, onde o middleware deixa
+  subir em vez de responder de novo: responder duas vezes corromperia o corpo já em trânsito.
 
 - `tests/test_config.py` cobre o `Settings`: os padrões quando o ambiente está vazio, a leitura do
   prefixo `ML_` depois de limpar o cache do `get_settings`, as restrições de `Field` recusando zero
@@ -48,7 +50,10 @@ Cento e cinquenta e quatro casos em `tests/`, rodando com `pytest`:
   recebido, o `Bearer` presente com `ML_FEATURE_STORE_TOKEN` configurado e ausente sem ele, o
   `ML_FEATURE_STORE_TIMEOUT_SECONDS` que precisa chegar na chamada, a tradução do corpo no
   contrato para `FeatureSnapshot`, e a data de corte: omitida, a chamada sai sem query nenhuma;
-  informada, sai como `feature_date` em ISO.
+  informada, sai como `feature_date` em ISO. Cobre ainda a falha de transporte que não é timeout,
+  como conexão recusada, que vira indisponibilidade pelo mesmo caminho sem passar por erro interno,
+  e as duas pernas do aviso de subida sobre a credencial de saída: ele aparece sem
+  `ML_FEATURE_STORE_TOKEN` configurado e cala com ele presente.
 
 - `tests/test_feature_service.py` cobre a regra de janela mínima: a fronteira `>=` do histórico, o
   `insufficient_data` verdadeiro descartando os valores e a propagação de `feature_date` e
@@ -60,23 +65,35 @@ Cento e cinquenta e quatro casos em `tests/`, rodando com `pytest`:
   as três fronteiras da guarda de honra, onde snapshot anterior ao corte pedido e snapshot igual a
   ele são aceitos e só o posterior é recusado, porque nem todo dia gera materialização. Há teste
   para o `feature_date` devolvido ser sempre o que a fonte informou, e nunca o que foi pedido.
+  Cobre ainda a guarda de identidade do ADR
+  [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md), nos três padrões de
+  divergência — só o `tenant_id`, só o `client_id`, e os dois —, o log da recusa nomeando o eixo que
+  divergiu sem escrever nenhum dos valores, a ausência de log de completude quando a identidade não
+  bate, e a precedência sobre a guarda de data: snapshot que diverge na identidade e também está
+  fora do corte pedido sai como erro de identidade, nunca de data. O `client_id` vindo do snapshot,
+  e não copiado do parâmetro, tem caso próprio, isolado porque com a guarda ativa os dois valores
+  são sempre iguais quando dá certo.
 
 - `tests/test_feature_completeness.py` cobre o log de completude: a fração calculada, a severidade
   que só sobe a aviso com histórico suficiente, o desligamento em `0` e a ausência de nome de
-  feature nula na linha.
+  feature nula na linha. Cobre também a janela de histórico que passou a entrar na linha, nos dois
+  ramos e nos dois níveis: com features e com o vetor vazio, em aviso quando o histórico é
+  suficiente e em informativo quando não é. É o par de números que explica o nível escolhido, sem o
+  qual um aviso sobre vetor vazio aparece sem nada que o justifique.
 
 - `tests/test_features_route.py` cobre a rota `/api/ml/features/{client_id}`: `feature_date` e
   `feature_version` no corpo, os quatro mapeamentos de erro de origem gateway do ADR
   [`0011`](../adr/0011-erro-de-dominio-para-status-http.md), o `500` da exceção base sem tradução, a
   fronteira do cold start, as duas guardas, o gateway real que o provider devolve ligado ao cliente
-  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente. Dos três mapeamentos de origem
-  serviço daquela tabela, cobre: o `400` da data futura e o `502` do
-  snapshot fora do corte. Há também um caso de `422` para `feature_date` fora do formato ISO, que
-  fixa só o status: data malformada é erro de entrada e não `500`. Ele se sobrepõe ao "não testa o
-  framework" mais abaixo, e a sobreposição é reconhecida em vez de justificada: o tipo declarado já
-  está preso pelos dois casos do corte, que quebram se ele mudar, então o que resta de exclusivo
-  neste é o parser do FastAPI. Fica por ser contrato de rota barato de manter, e é o primeiro a sair
-  se algum dia custar manutenção.
+  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente. Os três mapeamentos de
+  origem serviço daquela tabela estão cobertos: o `400` da data futura, o `502` do snapshot fora do
+  corte e o `502` do snapshot de outra clínica ou outra paciente, este último com asserção de que
+  nenhum identificador aparece no corpo da resposta. Há também um caso de `422` para `feature_date`
+  fora do formato ISO, que fixa só o status: data malformada é erro de entrada e não `500`. Ele se
+  sobrepõe ao "não testa o framework" mais abaixo, e a sobreposição é reconhecida em vez de
+  justificada: o tipo declarado já está preso pelos dois casos do corte, que quebram se ele mudar,
+  então o que resta de exclusivo neste é o parser do FastAPI. Fica por ser contrato de rota barato
+  de manter, e é o primeiro a sair se algum dia custar manutenção.
 
 O `tests/conftest.py` guarda o que os arquivos compartilham: o cliente já com a credencial de
 serviço, a leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos

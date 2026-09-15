@@ -131,3 +131,33 @@ def test_middleware_de_erro_nao_intercepta_excecao_em_scope_que_nao_e_http() -> 
 
     with pytest.raises(RuntimeError, match="falha em escopo nao http"):
         asyncio.run(middleware({"type": "lifespan"}, receive_vazio, send_vazio))
+
+
+def test_excecao_apos_resposta_iniciada_sobe_sem_tentar_responder_de_novo() -> None:
+    async def app_que_ja_comecou_a_responder(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            }
+        )
+        raise RuntimeError("falha depois do início da resposta")
+
+    async def receive_vazio() -> Message:
+        return {"type": "http.disconnect"}
+
+    mensagens_enviadas: list[Message] = []
+
+    async def send_gravador(message: Message) -> None:
+        mensagens_enviadas.append(message)
+
+    middleware = ErrorHandlingMiddleware(
+        app_que_ja_comecou_a_responder, settings=Settings(environment="production")
+    )
+
+    with pytest.raises(RuntimeError, match="falha depois do início da resposta"):
+        asyncio.run(middleware({"type": "http"}, receive_vazio, send_gravador))
+
+    assert len(mensagens_enviadas) == 1
+    assert mensagens_enviadas[0]["type"] == "http.response.start"

@@ -12,10 +12,13 @@ from app.gateways.feature_store import (
     FeatureStoreUnavailableError,
     HttpFeatureStoreGateway,
     InvalidIdentifierError,
+    log_feature_store_token_status,
 )
 from app.models.features import FeatureSnapshot
 
 Handler = Callable[[httpx.Request], httpx.Response]
+
+TOKEN_VALIDO = "token-valido"  # noqa: S105
 
 
 class TransporteContado(httpx.MockTransport):
@@ -118,6 +121,16 @@ def test_resposta_500_vira_indisponibilidade_com_status_no_log(
 def test_timeout_do_cliente_vira_indisponibilidade() -> None:
     def _handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("tempo esgotado", request=request)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar(gateway, "tenant-1", "cliente-1")
+
+
+def test_falha_de_transporte_que_nao_e_timeout_vira_indisponibilidade() -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("conexão recusada", request=request)
 
     gateway, _ = gateway_com_transporte(_handler)
 
@@ -270,3 +283,21 @@ def test_resposta_200_no_contrato_traduz_campos_para_feature_snapshot() -> None:
     assert snapshot.history_days == 120
     assert snapshot.values == {"idade": 30.0}
     assert str(snapshot.feature_date) == "2026-09-01"
+
+
+def test_avisa_na_subida_quando_token_nao_configurado(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        log_feature_store_token_status(Settings(feature_store_token=""))
+
+    assert any("ML_FEATURE_STORE_TOKEN" in registro.getMessage() for registro in caplog.records)
+
+
+def test_nao_avisa_na_subida_quando_token_configurado(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        log_feature_store_token_status(Settings(feature_store_token=TOKEN_VALIDO))
+
+    assert not any("ML_FEATURE_STORE_TOKEN" in registro.getMessage() for registro in caplog.records)
