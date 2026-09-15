@@ -29,7 +29,7 @@ router = APIRouter(
 )
 
 
-def get_feature_source(
+async def get_feature_source(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeatureSource:

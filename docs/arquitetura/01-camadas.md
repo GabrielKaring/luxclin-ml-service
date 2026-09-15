@@ -58,14 +58,15 @@ def build_health_status(settings: Settings) -> HealthStatus:
 O motivo é testabilidade, e é verificável: `build_health_status` recebe um `Settings` e devolve um
 `HealthStatus`, então dá para exercitá-la sem cliente HTTP, sem servidor e sem event loop.
 
-As exceções de domínio do serviço vivem em `app/gateways/feature_store.py`: `ClientNotFoundError`,
-`InvalidIdentifierError`, `FeatureStoreUnavailableError` e `FeatureStoreTimeoutError`. A camada de
-serviço as deixa passar sem capturar, e quem as traduz em status HTTP é a rota
-(`app/api/routes/features.py`), pelo mapa do ADR
+As exceções de domínio nascem em duas camadas. No gateway vivem as da fonte: `ClientNotFoundError`,
+`InvalidIdentifierError`, `FeatureStoreUnavailableError` e `FeatureStoreTimeoutError`; a camada de
+serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vivem as da regra, hoje
+`FutureFeatureDateError` e `FeatureDateNotHonoredError`, levantadas pelo próprio serviço quando o
+corte temporal pedido é impossível ou não foi honrado. As duas origens saem pela mesma porta: quem
+as traduz em status HTTP é a rota (`app/api/routes/features.py`), pelo mapa do ADR
 [`0011`](../adr/0011-erro-de-dominio-para-status-http.md). `HTTPException` dentro do serviço
 amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só aparece na
-borda: `app/core/tenancy.py`,
-`app/core/security.py` e a rota de features.
+borda: `app/core/tenancy.py`, `app/core/security.py` e a rota de features.
 
 Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
 qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o

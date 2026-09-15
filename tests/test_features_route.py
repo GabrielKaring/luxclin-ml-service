@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import ClassVar
@@ -120,6 +121,21 @@ def test_traduz_erro_de_dominio_do_gateway_em_status_http(
     assert resposta.status_code == status_esperado
 
 
+def test_detail_da_falha_de_gateway_nao_expoe_a_mensagem_original_da_excecao(
+    client_autenticado: TestClient,
+) -> None:
+    url_com_client_id = f"https://feature-store.interna/clients/{CLIENT_ID}"
+    sobrescreve_fonte(FakeFeatureSource(error=FeatureStoreUnavailableError(url_com_client_id)))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/features/{CLIENT_ID}", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 502
+    assert url_com_client_id not in resposta.text
+    assert resposta.json()["detail"] == "Feature store indisponível."
+
+
 def test_erro_de_dominio_sem_folha_especifica_vira_500(
     client_autenticado: TestClient,
 ) -> None:
@@ -227,12 +243,22 @@ def test_get_feature_source_devolve_gateway_ligado_ao_cliente_do_lifespan() -> N
     with TestClient(fastapi_app) as client:
         request = Request({"type": "http", "app": client.app, "headers": []})
 
-        source = get_feature_source(request, Settings(service_token=SERVICE_TOKEN))
+        source = asyncio.run(get_feature_source(request, Settings(service_token=SERVICE_TOKEN)))
 
     assert isinstance(source, HttpFeatureStoreGateway)
+    assert source._client is fastapi_app.state.http_client
 
 
-def test_get_feature_source_levanta_runtime_error_sem_http_client_no_lifespan() -> None:
+@pytest.fixture
+def http_client_do_lifespan_restaurado() -> Iterator[None]:
+    yield
+    with TestClient(fastapi_app):
+        pass
+
+
+def test_get_feature_source_levanta_runtime_error_sem_http_client_no_lifespan(
+    http_client_do_lifespan_restaurado: None,
+) -> None:
     with TestClient(fastapi_app, raise_server_exceptions=False) as client:
         del fastapi_app.state.http_client
         fastapi_app.dependency_overrides[get_settings] = lambda: Settings(

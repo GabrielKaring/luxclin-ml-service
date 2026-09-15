@@ -84,7 +84,7 @@ Decorre daí:
 escrito antes do segundo endpoint copiar o primeiro; e `500` passa a significar exatamente uma coisa,
 caso não decidido.
 
-**Negativas:** são quatro classes de erro para manter em vez de uma, e cada endpoint novo paga o
+**Negativas:** são seis classes de erro para manter em vez de uma, e cada endpoint novo paga o
 custo de mapear as suas; a separação entre `502` e `504` só tem valor se o chamador realmente tratar
 os dois de forma diferente, e se o Laravel tratar os dois igual, a distinção vira trabalho sem
 retorno até alguém usá-la.
