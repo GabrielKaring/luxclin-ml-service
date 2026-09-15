@@ -13,6 +13,7 @@ e **como** ela funciona por dentro, sempre apontando para os arquivos reais do c
 | 4 | [Estratégia de testes](04-testes-pytest.md) | Como o projeto testa e o que a suíte se recusa a fazer |
 | 5 | [LGPD: o que nunca entra em log](05-lgpd-e-logs.md) | A superfície de vazamento real deste serviço |
 | 6 | [Containerização e build reprodutível](06-containerizacao.md) | A imagem, o lockfile e o usuário não-root |
+| 7 | [Dicionário de features](07-dicionario-de-features.md) | O tipo dos valores, os campos do vetor e a janela mínima |
 
 As decisões que **precedem** o código ficam nos ADRs em [`../adr/`](../adr/). A separação é
 proposital: documento desta pasta descreve código que existe e aponta arquivo real; ADR registra
