@@ -32,11 +32,7 @@ class JsonLogFormatter(logging.Formatter):
 
 
 def configure_logging(settings: Settings) -> None:
-    """Instala o formato JSON no logger raiz e nos loggers do uvicorn.
-
-    Os loggers do uvicorn têm handler próprio; sem limpá-los, cada linha sairia
-    duas vezes, uma em JSON e outra no formato padrão dele.
-    """
+    """Instala o formato JSON no logger raiz e nos loggers do uvicorn."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonLogFormatter())
     handler.addFilter(RequestContextFilter())

@@ -7,15 +7,7 @@ _started_at = time.monotonic()
 
 
 def build_service_metrics(settings: Settings) -> ServiceMetrics:
-    """Métricas do processo, para o coletor de monitoramento.
-
-    Só metadados e tempo de vida: nenhum dado de paciente e nenhum PII passa por
-    aqui, como no `/health`. O relógio é o monotônico, porque ajuste de hora do
-    sistema não pode fazer o uptime andar para trás, e a contagem começa no
-    import do módulo, que é a subida do processo: contar do primeiro request
-    mediria tempo desde o primeiro tráfego e devolveria quase zero num processo
-    ocioso há horas.
-    """
+    """Métricas do processo, para o coletor de monitoramento."""
     return ServiceMetrics(
         service=settings.app_name,
         version=settings.version,

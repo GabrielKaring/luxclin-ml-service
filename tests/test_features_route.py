@@ -27,12 +27,7 @@ CLIENT_ID = "cliente-opaco-123"
 
 
 class FakeFeatureSource:
-    """Duplo do gateway: distingue por `client_id`, não por tenant_id.
-
-    A prova anti-cross-tenant depende de capturar o `tenant_id` recebido, não
-    de o duplo reagir a ele; por isso o duplo grava a chamada em vez de variar
-    a resposta por tenant.
-    """
+    """Duplo do gateway: distingue por `client_id`, não por tenant_id."""
 
     chamadas: ClassVar[list[tuple[str, str]]] = []
 

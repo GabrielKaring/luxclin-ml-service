@@ -12,13 +12,7 @@ BEARER_SCHEME = "bearer"
 
 
 def log_service_token_status(settings: Settings) -> None:
-    """Avisa, uma vez na subida, que a rota protegida está indisponível.
-
-    O aviso mora aqui e não na dependência porque a condição é do processo, não
-    da requisição: dentro da dependência, um coletor de métricas a cada quinze
-    segundos viraria uma linha de erro a cada quinze segundos para dizer sempre
-    a mesma coisa.
-    """
+    """Avisa, uma vez na subida, que a rota protegida está indisponível."""
     if not settings.service_token:
         logger.warning("ML_SERVICE_TOKEN não configurado: a rota protegida responderá 503.")
 
@@ -27,13 +21,7 @@ async def require_service_token(
     settings: Annotated[Settings, Depends(get_settings)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Exige o token de serviço no header `Authorization: Bearer <token>`.
-
-    Vale para rota consumida por outro serviço, não por pessoa. Quando
-    `ML_SERVICE_TOKEN` não está configurado, a rota é **negada** em vez de
-    liberada: esquecer a variável em produção abriria o endpoint em silêncio, e
-    esse é justamente o acidente que esta dependência existe para impedir.
-    """
+    """Exige o token de serviço no header `Authorization: Bearer <token>`."""
     expected = settings.service_token
     if not expected:
         raise HTTPException(

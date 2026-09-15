@@ -13,17 +13,7 @@ from app.core.tenancy import TENANT_HEADER
 
 
 class RequestContextMiddleware:
-    """Dá a cada requisição um `request_id` e publica o contexto para o log.
-
-    É middleware ASGI puro, e não `BaseHTTPMiddleware`: aquele envolve a resposta
-    num par de tasks para poder inspecioná-la, o que custa no streaming e complica
-    o caminho de exceção, sem entregar nada que este caso precise. O contexto aqui
-    é publicado antes de chamar o app e desfeito depois, e é só disso que o log
-    precisa.
-
-    O `tenant_id` publicado aqui vem do header cru e existe **apenas para
-    observabilidade**. Quem autoriza é `require_tenant_id`.
-    """
+    """Dá a cada requisição um `request_id` e publica o contexto para o log."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app

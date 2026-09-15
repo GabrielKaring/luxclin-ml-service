@@ -16,12 +16,7 @@ ClienteComToken = Callable[[str], TestClient]
 
 @pytest.fixture
 def client_com_service_token() -> Iterator[ClienteComToken]:
-    """Monta um `TestClient` cujas settings têm o `service_token` informado.
-
-    Sobrescreve `get_settings` via `dependency_overrides` em vez de variável de
-    ambiente porque `get_settings` é `lru_cache`: mexer no ambiente depois do
-    primeiro uso não alteraria a instância já cacheada.
-    """
+    """Monta um `TestClient` cujas settings têm o `service_token` informado."""
 
     def _fabrica(service_token: str) -> TestClient:
         fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
@@ -44,13 +39,7 @@ CapturaDeLogger = Callable[..., tuple[logging.Logger, io.StringIO]]
 
 @pytest.fixture
 def fabrica_logger_json_capturado() -> Iterator[CapturaDeLogger]:
-    """Fábrica de loggers isolados com formatação JSON, para inspecionar a saída em teste.
-
-    Quando `com_filtro_de_contexto=True`, o filtro é anexado manualmente ao handler de
-    teste — isso não substitui a verificação de que `configure_logging` instala esse
-    mesmo filtro no handler real; essa costura só é provada testando o handler que
-    `configure_logging` de fato monta.
-    """
+    """Fábrica de loggers isolados com formatação JSON, para inspecionar a saída em teste."""
     loggers_criados: list[logging.Logger] = []
 
     def _fabrica(

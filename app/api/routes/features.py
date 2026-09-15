@@ -34,16 +34,7 @@ async def get_feature_source(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeatureSource:
-    """Entrega a fonte de features já ligada ao cliente HTTP da aplicação.
-
-    O retorno anotado como `FeatureSource` é o que faz o `mypy` conferir que o
-    gateway satisfaz o protocolo: sem herança, a conformidade só existe onde
-    alguém declara o contrato.
-
-    A ausência do cliente é erro, não caminho alternativo: o pool é
-    infraestrutura do próprio processo, então faltar significa app montada sem
-    o `lifespan`, e não uma fonte indisponível.
-    """
+    """Entrega a fonte de features já ligada ao cliente HTTP da aplicação."""
     client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
     if client is None:
         raise RuntimeError(

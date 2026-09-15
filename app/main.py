@@ -15,15 +15,7 @@ from app.gateways.feature_store import log_feature_store_token_status
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Mantém um cliente HTTP só para o processo inteiro.
-
-    Abrir um cliente por requisição pagaria handshake de conexão a cada
-    inferência, e é justamente o caminho quente do serviço. O cliente fica com o
-    teto padrão do httpx, e quem sabe quanto tempo a feature store pode demorar
-    é o gateway, que passa `ML_FEATURE_STORE_TIMEOUT_SECONDS` em toda chamada e
-    sobrepõe esse padrão. Consumidor novo deste cliente precisa fazer o mesmo,
-    sob pena de herdar um teto que não é o dele.
-    """
+    """Mantém um cliente HTTP só para o processo inteiro."""
     async with httpx.AsyncClient() as client:
         app.state.http_client = client
         yield

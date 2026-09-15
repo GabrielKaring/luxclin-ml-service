@@ -21,13 +21,7 @@ from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 
 class FonteFalsa:
-    """Duplo de `FeatureSource` que registra os argumentos recebidos.
-
-    Quando `erro` é informado, `fetch_snapshot` o levanta em vez de devolver o
-    snapshot, reproduzindo os mesmos erros de domínio que `HttpFeatureStoreGateway`
-    levanta em `app/gateways/feature_store.py`, o que o teste precisa para provar
-    que o serviço propaga sem capturar.
-    """
+    """Duplo de `FeatureSource` que registra os argumentos recebidos."""
 
     def __init__(
         self, snapshot: FeatureSnapshot | None = None, erro: Exception | None = None
@@ -125,12 +119,7 @@ def test_eixos_de_identidade_vem_do_snapshot_em_qualquer_caso(history_days: int)
 def test_client_id_da_resposta_vem_do_snapshot_e_nao_e_copiado_do_parametro(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A guarda de identidade é desligada de propósito: com ela ativa, snapshot e
-    parâmetro são sempre iguais em qualquer caso de sucesso, e a divergência entre
-    "vem do snapshot" e "é copiado do parâmetro" fica inobservável de fora. Isolar
-    esta atribuição é a única forma de provar que ela não regride para uma cópia,
-    caso a guarda seja um dia removida ou contornada por engano.
-    """
+    """A guarda é desligada de propósito: com ela ativa, a divergência é inobservável."""
     monkeypatch.setattr(
         "app.services.feature_service._require_matching_identity", lambda *args, **kwargs: None
     )

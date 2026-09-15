@@ -45,9 +45,10 @@ individual. Versionar artefato é versionar dado de paciente por via indireta.
 **O `.env.example`** não carrega segredo real, e declara isso na primeira linha.
 
 **O `/health`** devolve apenas metadados do processo: `status`, `service`, `version`, `environment`
-(`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e a docstring da função
-registra esse limite de propósito. O `/metrics` (`app/services/metrics_service.py`) tem a mesma
-propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por clínica.
+(`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e o tipo de retorno
+`HealthStatus` é o que fixa esse limite. O `/metrics` (`app/services/metrics_service.py`) tem a
+mesma propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por
+clínica.
 
 **O `response_model`**, declarado em todas as rotas que existem, impede que um campo a mais no
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale

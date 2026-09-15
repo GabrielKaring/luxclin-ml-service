@@ -16,12 +16,7 @@ _SAFE_IDENTIFIER = re.compile(r"(?!\.+$)[A-Za-z0-9._-]{1,64}")
 
 
 def log_feature_store_token_status(settings: Settings) -> None:
-    """Avisa, uma vez na subida, que a chamada de saída vai sem credencial.
-
-    O aviso mora na subida, e não na chamada, pelo mesmo motivo do token de
-    entrada: dentro da requisição, uma clínica ativa viraria uma linha igual
-    a cada consulta para dizer sempre a mesma coisa.
-    """
+    """Avisa, uma vez na subida, que a chamada de saída vai sem credencial."""
     if not settings.feature_store_token:
         logger.warning(
             "ML_FEATURE_STORE_TOKEN não configurado: a chamada à feature store sai sem credencial."
@@ -29,11 +24,7 @@ def log_feature_store_token_status(settings: Settings) -> None:
 
 
 class FeatureStoreError(RuntimeError):
-    """Falha ao obter o snapshot de features.
-
-    Erro de domínio do gateway, e não a exceção da biblioteca HTTP: a camada de
-    serviço decide o que fazer sem precisar conhecer `httpx`.
-    """
+    """Falha ao obter o snapshot de features."""
 
 
 class FeatureStoreUnavailableError(FeatureStoreError):
@@ -41,21 +32,11 @@ class FeatureStoreUnavailableError(FeatureStoreError):
 
 
 class FeatureStoreTimeoutError(FeatureStoreUnavailableError):
-    """A fonte não respondeu dentro do teto de espera.
-
-    Subclasse da indisponibilidade porque é um caso dela, e classe própria
-    porque o chamador decide diferente: lento pede nova tentativa, quebrado
-    pede desistir.
-    """
+    """A fonte não respondeu dentro do teto de espera."""
 
 
 class ClientNotFoundError(FeatureStoreError):
-    """A fonte não conhece esse cliente nesta clínica.
-
-    Separado de `FeatureStoreUnavailableError` porque as duas situações pedem
-    respostas diferentes ao chamador, e tratar as duas como indisponibilidade
-    faria um identificador errado parecer defeito do serviço.
-    """
+    """A fonte não conhece esse cliente nesta clínica."""
 
 
 class InvalidIdentifierError(FeatureStoreError):
@@ -63,13 +44,7 @@ class InvalidIdentifierError(FeatureStoreError):
 
 
 class HttpFeatureStoreGateway:
-    """Acesso HTTP à feature store, o único ponto do repositório que a conhece.
-
-    Nenhuma regra mora aqui: o gateway busca, traduz para `FeatureSnapshot` e
-    converte falha de rede em erro de domínio. O `tenant_id` é parâmetro
-    obrigatório da operação, e não algo que o chamador possa esquecer de
-    informar, porque é ele que impede uma clínica de ler o dado de outra.
-    """
+    """Acesso HTTP à feature store, o único ponto do repositório que a conhece."""
 
     def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
         self._settings = settings

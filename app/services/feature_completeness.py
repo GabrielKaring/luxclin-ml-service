@@ -6,11 +6,7 @@ logger = logging.getLogger(__name__)
 
 
 def completeness(values: FeatureValues) -> float:
-    """Fração das features que chegaram com valor, entre 0.0 e 1.0.
-
-    Vetor sem nenhuma feature devolve 0.0: ausência total é o pior caso de
-    completude, e não um caso perfeito por vacuidade.
-    """
+    """Fração das features que chegaram com valor, entre 0.0 e 1.0."""
     if not values:
         return 0.0
     return _count_filled(values) / len(values)
@@ -24,29 +20,7 @@ def log_completeness(
     history_days: int,
     minimum_history_days: int,
 ) -> None:
-    """Registra quanto do vetor veio preenchido, e a janela que o qualificou.
-
-    Quais features vieram nulas fica fora da linha de propósito. Nome de feature
-    isolado é esquema, mas "esta veio nula para este cliente" é propriedade da
-    paciente, e o `request_id` liga essa linha à requisição que carrega o
-    `client_id`. Num domínio clínico, saber que a clínica não tem determinado
-    registro de alguém é dado de saúde inferido sem que valor nenhum tenha sido
-    escrito. Quais features faltam se investiga na fonte, não pelo log.
-
-    O aviso é reservado ao vetor furado **apesar** de haver histórico
-    suficiente, que é o sintoma de materialização quebrada. Cliente novo ou
-    esparso cai no caminho normal, porque avisar sobre ele em toda requisição
-    ensinaria a equipe a filtrar o nível inteiro.
-
-    A janela entra na linha nos dois lados, o histórico que veio e o mínimo
-    aplicado, porque é a comparação entre eles que decide `insufficient_data`, e
-    o `feature_version` do snapshot não cobre nenhum dos dois: ele descreve a
-    definição de features da origem, não a configuração deste processo. Sem os
-    dois números, um vetor arquivado não é reconstituível — a mesma entrada, na
-    mesma data, com a mesma versão de feature, pode ter sido servida ou recusada
-    dependendo de uma variável de ambiente que ninguém registrou. Nenhum dos
-    dois escreve valor de feature, que é a linha que este módulo não cruza.
-    """
+    """Registra quanto do vetor veio preenchido, e a janela que o qualificou."""
     total = len(values)
     filled = _count_filled(values)
     ratio = completeness(values)
