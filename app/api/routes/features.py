@@ -1,7 +1,8 @@
+from datetime import date
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.config import Settings, get_settings
 from app.core.security import require_service_token
@@ -14,7 +15,12 @@ from app.gateways.feature_store import (
     InvalidIdentifierError,
 )
 from app.models.features import FeatureVector
-from app.services.feature_service import FeatureSource, get_feature_vector
+from app.services.feature_service import (
+    FeatureDateNotHonoredError,
+    FeatureSource,
+    FutureFeatureDateError,
+    get_feature_vector,
+)
 
 router = APIRouter(
     prefix="/api/ml",
@@ -47,12 +53,18 @@ def get_feature_source(
 
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_400_BAD_REQUEST: {
-        "description": "Header `X-Tenant-Id` ausente, ou identificador fora de forma."
+        "description": (
+            "Header `X-Tenant-Id` ausente, identificador fora de forma, "
+            "ou `feature_date` posterior a hoje."
+        )
     },
     status.HTTP_401_UNAUTHORIZED: {"description": "Credencial de serviço ausente ou inválida."},
     status.HTTP_404_NOT_FOUND: {"description": "Cliente sem features nesta clínica."},
     status.HTTP_502_BAD_GATEWAY: {
-        "description": "Feature store falhou ou respondeu fora do contrato."
+        "description": (
+            "Feature store falhou, respondeu fora do contrato, "
+            "ou ignorou a data de corte pedida."
+        )
     },
     status.HTTP_503_SERVICE_UNAVAILABLE: {
         "description": "`ML_SERVICE_TOKEN` não configurado no serviço."
@@ -67,6 +79,10 @@ async def read_features(
     tenant_id: Annotated[str, Depends(require_tenant_id)],
     source: Annotated[FeatureSource, Depends(get_feature_source)],
     settings: Annotated[Settings, Depends(get_settings)],
+    feature_date: Annotated[
+        date | None,
+        Query(description="Data de corte do snapshot. Omitida, devolve o vigente."),
+    ] = None,
 ) -> FeatureVector:
     try:
         return await get_feature_vector(
@@ -74,7 +90,18 @@ async def read_features(
             settings=settings,
             tenant_id=tenant_id,
             client_id=client_id,
+            feature_date=feature_date,
         )
+    except FutureFeatureDateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="feature_date não pode ser posterior a hoje.",
+        ) from exc
+    except FeatureDateNotHonoredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Feature store não respeitou a data de corte pedida.",
+        ) from exc
     except ClientNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

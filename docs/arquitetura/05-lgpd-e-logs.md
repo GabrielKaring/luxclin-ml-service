@@ -116,10 +116,14 @@ O [ADR 0009](../adr/0009-pii-em-log-por-revisao.md) previu que o risco de PII em
 primeira rota de negócio, e cobrou isso como critério de aceite da história que a criasse. Foi
 cumprido em quatro pontos, todos verificáveis no código:
 
-- **O `422` não se materializou.** A rota recebe um `client_id` no path e o `X-Tenant-Id` no header,
-  e não tem corpo. Nenhum dos dois produz erro de validação do Pydantic: identificador fora de forma
-  é recusado pelo gateway e vira `400` com texto fixo. O risco volta a existir no dia em que uma
-  rota aceitar corpo, e aí a avaliação precisa ser refeita.
+- **O `422` existe, e é inofensivo aqui.** A rota não tem corpo: recebe o `client_id` no path, o
+  `X-Tenant-Id` no header e o `feature_date` opcional na query. Os dois primeiros não produzem erro
+  de validação — identificador fora de forma é recusado pelo gateway e vira `400` com texto fixo. O
+  `feature_date` produz: tipado como `date`, um valor malformado devolve `422` do FastAPI com o
+  valor recebido ecoado. O que o chamador escreveu ali é uma data que ele próprio montou, não dado
+  de paciente, então o eco não vaza nada. O gatilho para refazer a avaliação não é "aceitar corpo":
+  é qualquer campo validado cujo valor venha do cadastro da paciente. Um `cpf` tipado na query
+  produziria o mesmo eco sem corpo nenhum.
 - **A cadeia de exceção é cortada onde carregaria dado.** No gateway, o ramo que recebe corpo fora do
   contrato levanta com `from None`: a mensagem do Pydantic cita o valor recebido, que descreve uma
   paciente, e o `__cause__` a levaria inteira para o campo `exception` do log.

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import date
 
 import httpx
 import pytest
@@ -45,8 +46,15 @@ def resposta_json(status_code: int, payload: dict[str, object]) -> Handler:
     return _handler
 
 
-def buscar(gateway: HttpFeatureStoreGateway, tenant_id: str, client_id: str) -> FeatureSnapshot:
-    return asyncio.run(gateway.fetch_snapshot(tenant_id, client_id))
+def buscar(
+    gateway: HttpFeatureStoreGateway,
+    tenant_id: str,
+    client_id: str,
+    feature_date: date | None = None,
+) -> FeatureSnapshot:
+    return asyncio.run(
+        gateway.fetch_snapshot(tenant_id=tenant_id, client_id=client_id, feature_date=feature_date)
+    )
 
 
 SNAPSHOT_VALIDO: dict[str, object] = {
@@ -208,6 +216,34 @@ def test_usa_timeout_configurado_em_settings_na_chamada_http() -> None:
         "write": 12.5,
         "pool": 12.5,
     }
+
+
+def test_feature_date_omitido_nao_envia_query_nenhuma() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar(gateway, "tenant-1", "cliente-1")
+
+    assert requisicoes[0].url.query == b""
+
+
+def test_feature_date_informado_vira_query_no_formato_iso() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar(gateway, "tenant-1", "cliente-1", feature_date=date(2026, 3, 5))
+
+    assert dict(requisicoes[0].url.params) == {"feature_date": "2026-03-05"}
 
 
 def test_resposta_200_no_contrato_traduz_campos_para_feature_snapshot() -> None:

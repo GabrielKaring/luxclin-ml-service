@@ -81,11 +81,20 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | --- | --- | --- | --- |
 | `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
-| `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features vigente, com `feature_date`, `feature_version` e `insufficient_data` |
+| `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
 do serviço, não de dado de clínica. A rota de features é de negócio e depende das duas coisas, tenant
 e credencial de serviço, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+A rota aceita `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
+snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
+que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
+parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
+voltou: corte anterior ao vigente responde `502`, em vez de servir o mais recente como se fosse do
+dia pedido. Corte posterior ao vigente responde `200`, e corretamente, porque o vigente naquela
+data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado está no
+[ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md).
 
 Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
 fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de

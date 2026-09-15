@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -11,7 +11,11 @@ from app.gateways.feature_store import (
     InvalidIdentifierError,
 )
 from app.models.features import FeatureSnapshot, FeatureVector
-from app.services.feature_service import get_feature_vector
+from app.services.feature_service import (
+    FeatureDateNotHonoredError,
+    FutureFeatureDateError,
+    get_feature_vector,
+)
 
 
 class FonteFalsa:
@@ -30,7 +34,9 @@ class FonteFalsa:
         self._erro = erro
         self.chamadas: list[tuple[str, str]] = []
 
-    async def fetch_snapshot(self, tenant_id: str, client_id: str) -> FeatureSnapshot:
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None = None
+    ) -> FeatureSnapshot:
         self.chamadas.append((tenant_id, client_id))
         if self._erro is not None:
             raise self._erro
@@ -48,9 +54,15 @@ def snapshot_com(history_days: int) -> FeatureSnapshot:
 
 
 def buscar_vetor(
-    fonte: FonteFalsa, settings: Settings, tenant_id: str, client_id: str
+    fonte: FonteFalsa,
+    settings: Settings,
+    tenant_id: str,
+    client_id: str,
+    feature_date: date | None = None,
 ) -> FeatureVector:
-    return asyncio.run(get_feature_vector(fonte, settings, tenant_id, client_id))
+    return asyncio.run(
+        get_feature_vector(fonte, settings, tenant_id, client_id, feature_date=feature_date)
+    )
 
 
 def test_historico_suficiente_devolve_dado_nao_insuficiente_com_valores_do_snapshot() -> None:
@@ -155,3 +167,82 @@ def test_completude_logada_mede_os_valores_do_snapshot_mesmo_com_historico_insuf
 
     registro = caplog.records[-1]
     assert "0.50" in registro.getMessage()
+
+
+def test_recusa_feature_date_no_futuro_sem_chamar_a_fonte() -> None:
+    fonte = FonteFalsa(snapshot_com(history_days=120))
+    settings = Settings()
+    amanha = date.today() + timedelta(days=1)
+
+    with pytest.raises(FutureFeatureDateError):
+        buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=amanha)
+
+    assert fonte.chamadas == []
+
+
+def test_aceita_feature_date_igual_a_hoje() -> None:
+    hoje = date.today()
+    snapshot_vigente = FeatureSnapshot(
+        feature_date=hoje,
+        feature_version="v1",
+        history_days=120,
+        values={"idade": 30.0},
+    )
+    fonte = FonteFalsa(snapshot_vigente)
+    settings = Settings()
+
+    vetor = buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=hoje)
+
+    assert vetor.feature_date == hoje
+
+
+def test_snapshot_anterior_ao_corte_pedido_e_aceito() -> None:
+    corte_pedido = date(2026, 9, 10)
+    snapshot_anterior = FeatureSnapshot(
+        feature_date=date(2026, 9, 1),
+        feature_version="v1",
+        history_days=120,
+        values={"idade": 30.0},
+    )
+    fonte = FonteFalsa(snapshot_anterior)
+    settings = Settings()
+
+    vetor = buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=corte_pedido)
+
+    assert vetor.feature_date == date(2026, 9, 1)
+
+
+def test_snapshot_igual_ao_corte_pedido_e_aceito() -> None:
+    corte_pedido = date(2026, 9, 1)
+    fonte = FonteFalsa(snapshot_com(history_days=120))
+    settings = Settings()
+
+    vetor = buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=corte_pedido)
+
+    assert vetor.feature_date == corte_pedido
+
+
+def test_snapshot_posterior_ao_corte_pedido_levanta_erro_de_data_nao_honrada() -> None:
+    corte_pedido = date(2026, 8, 20)
+    fonte = FonteFalsa(snapshot_com(history_days=120))
+    settings = Settings()
+
+    with pytest.raises(FeatureDateNotHonoredError):
+        buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=corte_pedido)
+
+
+def test_feature_date_devolvido_e_sempre_o_da_fonte_nunca_o_pedido() -> None:
+    corte_pedido = date(2026, 9, 10)
+    snapshot_anterior = FeatureSnapshot(
+        feature_date=date(2026, 9, 3),
+        feature_version="v1",
+        history_days=120,
+        values={"idade": 30.0},
+    )
+    fonte = FonteFalsa(snapshot_anterior)
+    settings = Settings()
+
+    vetor = buscar_vetor(fonte, settings, "tenant-1", "cliente-1", feature_date=corte_pedido)
+
+    assert vetor.feature_date == date(2026, 9, 3)
+    assert vetor.feature_date != corte_pedido

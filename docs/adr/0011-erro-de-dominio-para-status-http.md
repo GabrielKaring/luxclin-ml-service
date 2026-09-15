@@ -23,15 +23,17 @@ errada sem ninguém olhando.
 
 ## Decisão
 
-O gateway levanta erro de domínio, a camada de serviço não traduz nada, e a **rota** é o único lugar
-que conhece status HTTP. O mapa é este:
+O gateway e a camada de serviço levantam erro de domínio, nenhum dos dois traduz nada, e a **rota**
+é o único lugar que conhece status HTTP. O mapa é este:
 
-| Erro de domínio | Status | Por quê |
-|---|---|---|
-| `InvalidIdentifierError` | `400` | O pedido está malformado. Repetir igual não adianta. |
-| `ClientNotFoundError` | `404` | A fonte respondeu, e a resposta é que esse cliente não existe ali. |
-| `FeatureStoreTimeoutError` | `504` | A fonte não respondeu a tempo. Repetir pode funcionar. |
-| `FeatureStoreUnavailableError` | `502` | A fonte respondeu errado, ou não respondeu. O defeito é dela. |
+| Erro de domínio | Origem | Status | Por quê |
+|---|---|---|---|
+| `InvalidIdentifierError` | gateway | `400` | O pedido está malformado. Repetir igual não adianta. |
+| `FutureFeatureDateError` | serviço | `400` | Pediram uma data que ainda não aconteceu. A pergunta é que está errada. |
+| `ClientNotFoundError` | gateway | `404` | A fonte respondeu, e a resposta é que esse cliente não existe ali. |
+| `FeatureStoreTimeoutError` | gateway | `504` | A fonte não respondeu a tempo. Repetir pode funcionar. |
+| `FeatureStoreUnavailableError` | gateway | `502` | A fonte respondeu errado, ou não respondeu. O defeito é dela. |
+| `FeatureDateNotHonoredError` | serviço | `502` | A resposta chegou bem formada e ignorou o corte pedido. O defeito é dela. |
 
 Decorre daí:
 
@@ -49,7 +51,15 @@ Decorre daí:
    [0009](0009-pii-em-log-por-revisao.md): ela cita o valor recebido, que descreve uma paciente.
 5. **O `detail` não acusa campo.** `InvalidIdentifierError` vale tanto para o `tenant_id` quanto para
    o `client_id`, e nomear um dos dois manda o chamador depurar o campo errado na metade dos casos.
-6. **Dado insuficiente não é erro.** Histórico abaixo do mínimo responde `200` com
+6. **Erro de regra da camada de serviço entra no mesmo mecanismo.** A decisão original falava só do
+   gateway, porque na primeira versão da rota só ele podia recusar algo. Quando a data de corte
+   entrou, a camada de serviço passou a ter recusas próprias, e elas seguem a mesma costura: erro de
+   domínio levantado onde a regra mora, sem `HTTPException`, traduzido na rota. A origem muda o
+   diagnóstico, não o mecanismo — por isso a tabela passou a dizer de onde cada erro vem.
+7. **Fonte que ignora um parâmetro é defeito dela, não pedido inválido.** `FeatureDateNotHonoredError`
+   é `502` e não `400`: quem pediu pediu certo, e repetir igual vai falhar igual até o outro lado ser
+   corrigido. Devolver `400` mandaria o chamador procurar erro no próprio pedido.
+8. **Dado insuficiente não é erro.** Histórico abaixo do mínimo responde `200` com
    `insufficient_data` verdadeiro, como manda o ADR
    [0004](0004-validacao-temporal-sem-vazamento.md). Transformar cold start em `404` faria o chamador
    tratar "não tenho base para responder" como "esse cliente não existe", que são coisas diferentes.

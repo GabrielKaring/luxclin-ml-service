@@ -119,7 +119,9 @@ feature store. O `httpx` aparece em mais dois lugares,
 e nenhum deles faz chamada: `app/main.py` cria o cliente no `lifespan`, e `app/api/routes/features.py`
 o entrega ao gateway. Hoje a pasta tem um habitante, `HttpFeatureStoreGateway`
 (`feature_store.py`), que busca o snapshot na feature store, valida a resposta contra
-`FeatureSnapshot` e converte falha de rede em erro de domínio.
+`FeatureSnapshot` e converte falha de rede em erro de domínio. A data de corte pedida, quando
+existe, sai como query param da chamada; a decisão de recusar data futura não é dele, e sim da
+camada de serviço, que é onde a regra mora.
 
 O contrato é um `typing.Protocol`, `FeatureSource`, e ele mora em `app/services/feature_service.py`,
 junto de quem consome. O gateway o satisfaz por forma, sem herdar nada, e **o serviço não importa o

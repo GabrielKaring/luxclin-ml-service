@@ -21,15 +21,17 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0009 | [PII fora do log por allowlist e revisão](0009-pii-em-log-por-revisao.md) | Sem mascaramento por regex, e por quê |
 | 0010 | [Credencial de serviço no `/metrics`](0010-credencial-de-servico-no-metrics.md) | Token de serviço, e por que o `/health` fica aberto |
 | 0011 | [Erro de domínio para status HTTP](0011-erro-de-dominio-para-status-http.md) | O mapa de 400, 404, 502 e 504 na rota de negócio |
+| 0012 | [Data de corte como parâmetro de saída](0012-data-de-corte-como-parametro-de-saida.md) | Pedir snapshot por data antes de a fonte aceitar, e a guarda que torna isso seguro |
 
 Os ADRs 0003 a 0006 decidem sobre código que **ainda não existe**: o serviço não tem modelo, nem
 treino, nem inferência. Eles valem como contrato para as histórias de ML que vierem, e é contra
 eles que o review vai cobrar. O 0002 saiu dessa lista: o gateway que ele previa existe em
 `app/gateways/feature_store.py`, consumido pela rota de features.
 
-Os ADRs 0007 a 0011 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
-qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006 e o 0011 da US-ML-001, junto da rota
-que ele descreve. Eles registram por que o serviço recusa análise estática externa, por que as
-métricas não são Prometheus, por que o log não mascara texto e como um erro do gateway vira status
-HTTP. Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e
-o 0009 nomeia o ponto em que o risco muda de tamanho.
+Os ADRs 0007 a 0012 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
+qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o 0011 e o 0012 da US-ML-001,
+junto da rota que eles descrevem. Eles registram por que o serviço recusa análise estática externa,
+por que as métricas não são Prometheus, por que o log não mascara texto, como erro de domínio — do
+gateway ou da própria camada de serviço — vira status HTTP, e por que a data de corte foi escolhida
+deste lado antes de a fonte aceitá-la. Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008
+dizem o que os substituiria, e o 0009 nomeia o ponto em que o risco muda de tamanho.

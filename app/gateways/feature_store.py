@@ -1,5 +1,6 @@
 import logging
 import re
+from datetime import date
 from urllib.parse import quote
 
 import httpx
@@ -74,13 +75,16 @@ class HttpFeatureStoreGateway:
         self._settings = settings
         self._client = client
 
-    async def fetch_snapshot(self, tenant_id: str, client_id: str) -> FeatureSnapshot:
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None
+    ) -> FeatureSnapshot:
         _require_identifier(tenant_id, "tenant_id")
         _require_identifier(client_id, "client_id")
         url = self._snapshot_url(client_id)
         headers = self._headers(tenant_id)
+        params = self._params(feature_date)
         try:
-            response = await self._get(url, headers)
+            response = await self._get(url, headers, params)
         except httpx.TimeoutException as exc:
             logger.warning("Feature store excedeu o tempo de espera.")
             raise FeatureStoreTimeoutError("Feature store excedeu o tempo de espera.") from exc
@@ -103,13 +107,20 @@ class HttpFeatureStoreGateway:
             logger.warning("Resposta da feature store fora do contrato esperado.")
             raise FeatureStoreUnavailableError("Resposta da feature store inválida.") from None
 
-    async def _get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+    async def _get(
+        self, url: str, headers: dict[str, str], params: dict[str, str]
+    ) -> httpx.Response:
         timeout = self._settings.feature_store_timeout_seconds
-        return await self._client.get(url, headers=headers, timeout=timeout)
+        return await self._client.get(url, headers=headers, params=params, timeout=timeout)
 
     def _snapshot_url(self, client_id: str) -> str:
         base = self._settings.feature_store_url.rstrip("/")
         return f"{base}/clients/{quote(client_id, safe='')}"
+
+    def _params(self, feature_date: date | None) -> dict[str, str]:
+        if feature_date is None:
+            return {}
+        return {"feature_date": feature_date.isoformat()}
 
     def _headers(self, tenant_id: str) -> dict[str, str]:
         headers = {FEATURE_STORE_TENANT_HEADER: tenant_id}

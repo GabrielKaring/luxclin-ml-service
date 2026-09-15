@@ -65,6 +65,7 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Por que o log não mascara texto | [ADR 0009](docs/adr/0009-pii-em-log-por-revisao.md) |
 | Credencial de serviço e o `/health` aberto | [ADR 0010](docs/adr/0010-credencial-de-servico-no-metrics.md) |
 | Erro de domínio traduzido em status HTTP | [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md) |
+| Data de corte pedida à feature store | [ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.

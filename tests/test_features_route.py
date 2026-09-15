@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from typing import ClassVar
 
 import pytest
@@ -43,7 +43,9 @@ class FakeFeatureSource:
         self._snapshot = snapshot
         self._error = error
 
-    async def fetch_snapshot(self, tenant_id: str, client_id: str) -> FeatureSnapshot:
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None = None
+    ) -> FeatureSnapshot:
         FakeFeatureSource.chamadas.append((tenant_id, client_id))
         if self._error is not None:
             raise self._error
@@ -244,3 +246,48 @@ def test_get_feature_source_levanta_runtime_error_sem_http_client_no_lifespan() 
         fastapi_app.dependency_overrides.clear()
 
     assert resposta.status_code == 500
+
+
+def test_feature_date_no_futuro_responde_400_sem_chamar_a_fonte(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
+    amanha = date.today() + timedelta(days=1)
+
+    resposta = client_autenticado.get(
+        f"/api/ml/features/{CLIENT_ID}",
+        params={"feature_date": amanha.isoformat()},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 400
+    assert FakeFeatureSource.chamadas == []
+
+
+def test_snapshot_posterior_ao_corte_pedido_responde_502(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/features/{CLIENT_ID}",
+        params={"feature_date": "2026-08-01"},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 502
+
+
+@pytest.mark.parametrize("feature_date_invalido", ["ontem", "2026-13-40"])
+def test_feature_date_com_formato_invalido_responde_422(
+    client_autenticado: TestClient, feature_date_invalido: str
+) -> None:
+    sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/features/{CLIENT_ID}",
+        params={"feature_date": feature_date_invalido},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 422
