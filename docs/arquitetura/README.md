@@ -7,12 +7,13 @@ e **como** ela funciona por dentro, sempre apontando para os arquivos reais do c
 
 | # | Documento | Tema central |
 |---|-----------|--------------|
-| 1 | [Camadas: rota, serviço, schema](01-camadas.md) | Onde cada tipo de código vive e por quê |
+| 1 | [Camadas: rota, serviço, gateway, schema](01-camadas.md) | Onde cada tipo de código vive e por quê |
 | 2 | [Isolamento multi-tenant](02-multi-tenancy.md) | O header `X-Tenant-Id` e o que ele ainda não protege |
 | 3 | [Configuração e ambiente](03-configuracao.md) | `Settings`, prefixo `ML_` e por que `os.environ` não aparece |
 | 4 | [Estratégia de testes](04-testes-pytest.md) | Como o projeto testa e o que a suíte se recusa a fazer |
 | 5 | [LGPD: o que nunca entra em log](05-lgpd-e-logs.md) | A superfície de vazamento real deste serviço |
 | 6 | [Containerização e build reprodutível](06-containerizacao.md) | A imagem, o lockfile e o usuário não-root |
+| 7 | [Dicionário de features](07-dicionario-de-features.md) | O tipo dos valores, os campos do vetor e a janela mínima |
 
 As decisões que **precedem** o código ficam nos ADRs em [`../adr/`](../adr/). A separação é
 proposital: documento desta pasta descreve código que existe e aponta arquivo real; ADR registra

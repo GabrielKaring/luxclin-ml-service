@@ -1,0 +1,76 @@
+# 07 — Dicionário de features: o que o vetor carrega
+
+Este documento descreve o vetor de features como ele existe no código: o tipo dos valores e o
+significado de cada campo. Ele **não lista as features**, porque este serviço não calcula nenhuma —
+quem materializa é o Laravel, pela fronteira do ADR
+[`0001`](../adr/0001-servico-de-ml-em-repositorio-separado.md), e aqui só chega o snapshot pronto.
+
+As regras que uma feature futura tem de respeitar para entrar no vetor são decisão, não descrição, e
+ficam no ADR [`0013`](../adr/0013-contrato-do-vetor-antes-do-conjunto-de-features.md).
+
+## O tipo dos valores
+
+Em [`app/models/features.py`](../../app/models/features.py):
+
+```python
+FeatureValues = dict[str, float | None]
+```
+
+O conjunto é aberto: nem o `FeatureSnapshot` nem o `FeatureVector` enumeram nomes. Acrescentar uma
+feature do lado da materialização não exige mudança neste serviço, e um nome que este serviço nunca
+viu atravessa sem quebrar. O preço é que nenhum nome errado é pego aqui — uma chave cujo significado
+mude sem o nome mudar passa direto, e é para isso que serve o `feature_version`.
+
+No tipo, `None` significa ausência e não zero medido — a regra está na
+[`0013`](../adr/0013-contrato-do-vetor-antes-do-conjunto-de-features.md), e quem conta as ausências
+é [`feature_completeness.py`](../../app/services/feature_completeness.py).
+
+## Os campos do vetor, além dos valores
+
+| Campo | O que significa |
+|---|---|
+| `client_id` | O identificador interno do cliente, o que a fonte declarou — conferido contra o pedido, não copiado dele |
+| `feature_date` | A data de corte do snapshot, sempre a que a fonte informou, nunca a que foi pedida |
+| `feature_version` | A definição de feature vigente naquele snapshot, propagada da fonte sem ser calculada aqui |
+| `insufficient_data` | Verdadeiro quando o histórico do cliente não alcança a janela mínima; então `values` vem vazio |
+
+A forma do `client_id` é imposta pelo gateway, não descrita em prosa: `_SAFE_IDENTIFIER` em
+[`app/gateways/feature_store.py`](../../app/gateways/feature_store.py) aceita `[A-Za-z0-9._-]{1,64}`
+e recusa o resto antes de qualquer chamada HTTP, o que a rota traduz em `400`. A regex também recusa
+`.` e `..`, que escapariam do `quote` e resolveriam a chamada para a raiz da fonte.
+
+`feature_date` e `feature_version` são dois dos três eixos de identidade do ADR
+[`0005`](../adr/0005-rastreabilidade-de-modelo.md). O terceiro, `model_version`, não aparece em
+nenhum lugar de `app/` ainda, porque não há inferência.
+
+## A janela mínima de histórico
+
+`insufficient_data` é decidido em
+[`app/services/feature_service.py`](../../app/services/feature_service.py), comparando o
+`history_days` que a fonte informou com `settings.feature_min_history_days`. A comparação é `>=`,
+então a janela configurada é suficiente e um dia abaixo dela não é. O valor vem de
+`ML_FEATURE_MIN_HISTORY_DAYS`, cujo padrão é 90 — o número é configuração, não regra fixa, e a
+tabela de variáveis do [`README.md`](../../README.md) é onde ele está declarado.
+
+Quando a janela não alcança, `values` vem **vazio**: os valores do snapshot são descartados em vez
+de servidos com a flag ligada. Não existe vetor meio servido.
+
+## Completude
+
+[`feature_completeness.py`](../../app/services/feature_completeness.py) registra em log a **fração
+preenchida** do vetor contra o mínimo de `ML_FEATURE_MIN_COMPLETENESS`, com as contagens, mais o
+histórico em dias que veio do snapshot e a janela mínima aplicada. A linha sobe a aviso apenas
+quando há histórico suficiente e a fração fica abaixo do mínimo, que é o sintoma de materialização
+quebrada; cliente novo ou esparso fica no nível informativo.
+
+A linha **não nomeia** a feature que veio nula, e a omissão é deliberada: nome de feature isolado é
+esquema, mas "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao
+`client_id` pelo `request_id`. O motivo inteiro está em [05-lgpd-e-logs.md](05-lgpd-e-logs.md).
+
+## A tabela que ainda não existe
+
+Um dicionário completo teria uma linha por feature, com definição, janela de agregação, unidade e
+fonte. Ela depende do contrato da materialização, que hoje não existe — a feature store não aceita
+nem a data de corte, como registra o ADR
+[`0012`](../adr/0012-data-de-corte-como-parametro-de-saida.md). Quando o conjunto existir, a tabela
+entra aqui, e cada linha vai precisar apontar para a feature que a materialização de fato calcula.

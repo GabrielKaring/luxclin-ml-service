@@ -16,6 +16,7 @@ app/
   api/routes/      # rotas HTTP (camada de entrega)
   core/            # configuração, multi-tenant, log, contexto e tratamento de erro
   services/        # regras de aplicação
+  gateways/        # acesso a fonte externa, hoje a feature store
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
@@ -80,10 +81,29 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | --- | --- | --- | --- |
 | `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
+| `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 
-As duas são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam do
-serviço, não de dado de clínica. Toda rota de negócio, quando existir, depende da dependência de
-tenant, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
+do serviço, não de dado de clínica. A rota de features é de negócio e depende das duas coisas, tenant
+e credencial de serviço, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+A rota aceita `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
+snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
+que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
+parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
+voltou: corte anterior ao vigente responde `502`, em vez de servir o mais recente como se fosse do
+dia pedido. Corte posterior ao vigente responde `200`, e corretamente, porque o vigente naquela
+data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado está no
+[ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md).
+
+Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
+fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
+espera responde `504`. Também responde `502` o snapshot que **não corresponde ao pedido**: o serviço
+confere a clínica e o cliente declarados pela fonte contra os que foram pedidos, e recusa em vez de
+servir o vetor de outra pessoa rotulado com o identificador pedido. O mapa inteiro está no
+[ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
+`ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
+vez de imputar número sobre a média da população.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
@@ -113,7 +133,11 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
 | `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
-| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` responde `503`. |
+| `ML_FEATURE_STORE_TIMEOUT_SECONDS` | `5.0` | Teto de espera, em segundos, de cada chamada à feature store. |
+| `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
+| `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
+| `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
+| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
 
 ## Fronteiras do serviço
 

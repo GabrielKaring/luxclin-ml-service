@@ -15,8 +15,17 @@ class Settings(BaseSettings):
     environment: str = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
+    feature_store_timeout_seconds: float = Field(default=5.0, gt=0)
+    feature_min_history_days: int = Field(default=90, gt=0)
+    feature_min_completeness: float = Field(default=0.8, ge=0, le=1)
+    feature_store_token: str = ""
     service_token: str = ""
 ```
+
+Três campos usam `Field` com restrição, e não só tipo: `gt=0` no teto de espera e na janela de
+histórico, `ge=0, le=1` na fração de completude. O tipo sozinho aceitaria
+`ML_FEATURE_STORE_TIMEOUT_SECONDS=0`, que é um `float` legítimo e uma chamada que nunca espera. A
+restrição move o erro para a subida do processo.
 
 `os.environ` e `os.getenv` não aparecem em nenhum lugar de `app/`, e não devem passar. O motivo é
 prático: com `Settings`, a configuração tem tipo, tem valor padrão declarado e falha na subida do
@@ -36,12 +45,22 @@ async def health(settings: Settings = Depends(get_settings)) -> HealthStatus:
 efeito colateral útil é o teste: quem precisa de outra configuração troca a dependência ou limpa o
 cache, em vez de mexer em variável de ambiente do processo inteiro e contaminar os testes vizinhos.
 
-## O token de serviço
+## Os dois tokens, que não são a mesma coisa
 
-`service_token` é o único campo sem padrão utilizável, e isso é proposital: um token com valor
-default vira token de produção no dia em que alguém esquecer de configurá-lo. Vazio, ele não
-autentica ninguém, e a rota que depende dele responde `503` em vez de abrir. A decisão está no ADR
+`service_token` e `feature_store_token` são os dois campos sem padrão utilizável, e isso é
+proposital: um token com valor default vira token de produção no dia em que alguém esquecer de
+configurá-lo. Eles apontam para direções opostas, e confundi-los é erro de segurança, não de nome.
+
+`ML_SERVICE_TOKEN` é a credencial de **entrada**: quem chama este serviço apresenta. Vazio, ele não
+autentica ninguém, e as rotas que dependem dele — o `/metrics` e todo o prefixo `/api/ml` —
+respondem `503` em vez de abrir. A decisão está no ADR
 [`0010`](../adr/0010-credencial-de-servico-no-metrics.md).
+
+`ML_FEATURE_STORE_TOKEN` é a credencial de **saída**: este serviço apresenta à feature store. Vazio,
+a chamada sai sem `Authorization`, e `log_feature_store_token_status`
+(`app/gateways/feature_store.py`) avisa na subida. O aviso mora na subida, e não na chamada, porque
+a condição é do processo: dentro da requisição, uma clínica ativa viraria uma linha igual a cada
+consulta.
 
 ## Nível de log e caixa
 

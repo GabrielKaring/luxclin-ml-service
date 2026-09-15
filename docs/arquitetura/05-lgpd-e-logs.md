@@ -17,6 +17,19 @@ e-mail, endereço, foto, conteúdo de prontuário, e o corpo da requisição int
 resultado agregado. Sem o `tenant_id` não há como investigar um incidente por clínica, então ele é
 justamente o campo que deve estar lá.
 
+Uma linha existe só por causa dessa distinção. Quando a fonte devolve snapshot de outra clínica ou
+de outra pessoa, `app/services/feature_service.py` registra um aviso e recusa. A mensagem nomeia
+**qual** eixo divergiu — `tenant_id`, `client_id`, ou os dois — e **nenhum dos valores**: nome de
+campo é esquema, e o valor suspeito não precisa ser escrito para o incidente ser encontrado. A
+correlação vem do `request_id`, que está sempre no registro; o `tenant_id` entra quando passa pela
+sanitização descrita abaixo, e a requisição com tenant fora de forma é justamente a que tem mais
+chance de não o ter no log.
+
+O motivo de essa recusa logar não é ser a única que loga — o gateway já registra timeout, falha de
+transporte, status de erro e corpo fora do contrato. É ser a única que pode significar dado de uma
+clínica chegando a outra, e o operador precisa saber que aconteceu. O ADR
+[`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md) registra a decisão.
+
 O corpo da requisição merece menção própria porque o vazamento acontece pela porta mais inocente:
 o `logger.debug(payload)` que alguém escreve para depurar e ninguém remove. É por isso que o lint
 do projeto tem a família `T20` ligada, que barra `print` no código. Ela não cobre `logger`, e por
@@ -32,13 +45,15 @@ individual. Versionar artefato é versionar dado de paciente por via indireta.
 **O `.env.example`** não carrega segredo real, e declara isso na primeira linha.
 
 **O `/health`** devolve apenas metadados do processo: `status`, `service`, `version`, `environment`
-(`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e a docstring da função
-registra esse limite de propósito. O `/metrics` (`app/services/metrics_service.py`) tem a mesma
-propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por clínica.
+(`app/services/health_service.py`). Nenhum dado de paciente passa por ali, e o tipo de retorno
+`HealthStatus` é o que fixa esse limite. O `/metrics` (`app/services/metrics_service.py`) tem a
+mesma propriedade, pela mesma razão: identidade do serviço e tempo de vida do processo, nada por
+clínica.
 
-**O `response_model`**, declarado nas duas rotas que existem, impede que um campo a mais no
+**O `response_model`**, declarado em todas as rotas que existem, impede que um campo a mais no
 retorno escape para o cliente sem alguém ter declarado que ele faz parte do contrato. A regra vale
-para toda rota nova.
+para toda rota nova, e vale mais na rota de features: o que a feature store devolve a mais não
+chega ao chamador, porque só o que está em `FeatureVector` (`app/models/features.py`) atravessa.
 
 **O log estruturado** (`app/core/logging.py`) emite uma linha JSON por registro, com `timestamp`,
 `level`, `logger` e `message`, mais os campos de contexto que estiverem definidos. Quando o
@@ -90,16 +105,55 @@ Quem investiga um erro em produção parte do `request_id` que o cliente recebeu
 linha com o `exception` completo. É por isso que o corpo genérico não atrapalha o diagnóstico: ele
 não esconde a informação, muda o lugar onde ela vive.
 
-**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` para quem não apresentar o
-`ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a rota responde `503`, e
-não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O `/health` segue sem
-credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do processo.
+**A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` e o prefixo `/api/ml` para
+quem não apresentar o `ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a
+rota responde `503`, e não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O
+`/health` segue sem credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve
+estado do processo.
 
-## O que ainda não existe
+## As duas guardas da rota de negócio
 
-Nenhuma rota de negócio, e portanto nenhuma decisão de acesso a dado de paciente. Quando a primeira
-existir, ela precisa de **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica é
-o dado, e `require_service_token` para saber quem está pedindo.
+A rota de features (`app/api/routes/features.py`) é a primeira decisão de acesso a dado de paciente
+do serviço, e carrega as **duas** guardas, não uma: `require_tenant_id` para saber de qual clínica
+é o dado, e `require_service_token` para saber quem está pedindo. A credencial é dependência do
+router, então roda antes do tenant: quem não se identifica não descobre nada sobre a existência de
+clínica nenhuma.
+
+O que a rota devolve ao chamador em caso de erro é texto fixo, escrito na própria rota: nenhuma
+mensagem de exceção, corpo de resposta da fonte ou valor de feature vira `detail` de
+`HTTPException`. O mapa de erro para status está no
+[ADR 0011](../adr/0011-erro-de-dominio-para-status-http.md).
+
+### O critério que o ADR 0009 deixou em aberto
+
+O [ADR 0009](../adr/0009-pii-em-log-por-revisao.md) previu que o risco de PII em log cresceria com a
+primeira rota de negócio, e cobrou isso como critério de aceite da história que a criasse. Foi
+cumprido em quatro pontos, todos verificáveis no código:
+
+- **O `422` existe, e é inofensivo aqui.** A rota não tem corpo: recebe o `client_id` no path, o
+  `X-Tenant-Id` no header e o `feature_date` opcional na query. Os dois primeiros não produzem erro
+  de validação — identificador fora de forma é recusado pelo gateway e vira `400` com texto fixo. O
+  `feature_date` produz: tipado como `date`, um valor malformado devolve `422` do FastAPI com o
+  valor recebido ecoado. O que o chamador escreveu ali é uma data que ele próprio montou, não dado
+  de paciente, então o eco não vaza nada. O gatilho para refazer a avaliação não é "aceitar corpo":
+  é qualquer campo validado cujo valor venha do cadastro da paciente. Um `cpf` tipado na query
+  produziria o mesmo eco sem corpo nenhum.
+- **A cadeia de exceção é cortada onde carregaria dado.** No gateway, o ramo que recebe corpo fora do
+  contrato levanta com `from None`: a mensagem do Pydantic cita o valor recebido, que descreve uma
+  paciente, e o `__cause__` a levaria inteira para o campo `exception` do log.
+- **Nenhum `detail` deriva de exceção**, que é o parágrafo acima.
+- **O log de completude não nomeia feature nula.** `app/services/feature_completeness.py` registra
+  fração, mínimo, contagens, o histórico em dias que veio do snapshot e a janela mínima aplicada.
+  Nenhum deles é valor de feature. Nome de feature isolado é esquema, mas
+  "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao `client_id` pelo
+  `request_id`, e num domínio clínico é dado de saúde inferido sem escrever valor.
+
+O aviso de completude tem uma limitação conhecida, e ela é de observabilidade, não de LGPD: ele sai
+**por requisição**, então uma materialização quebrada no Laravel gera volume proporcional ao
+tráfego, e não ao número de incidentes. O sinal agregado por tenant é trabalho próprio — exige
+decidir estado por clínica, janela de agregação e comportamento com múltiplos workers — e o ponto de
+partida é o ADR [`0008`](../adr/0008-metricas-em-json-proprio.md), que já decidiu o formato das
+métricas.
 
 ## Quando houver modelo
 

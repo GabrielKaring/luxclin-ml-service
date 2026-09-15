@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Sessenta e um casos em `tests/`, rodando com `pytest`:
+Cento e setenta e quatro casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -29,18 +29,89 @@ Sessenta e um casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
-  corpo em produção e a linha de log com `request_id` e `exception` do mesmo id.
+  corpo em produção e a linha de log com `request_id` e `exception` do mesmo id. Cobre também a
+  exceção que acontece depois de a resposta já ter começado a ser enviada, onde o middleware deixa
+  subir em vez de responder de novo: responder duas vezes corromperia o corpo já em trânsito.
 
-O `tests/conftest.py` guarda o que os arquivos compartilham: a leitura da última linha JSON emitida,
-a fábrica de logger capturado e a restauração dos loggers do uvicorn.
+- `tests/test_config.py` cobre o `Settings`: os padrões quando o ambiente está vazio, a leitura do
+  prefixo `ML_` depois de limpar o cache do `get_settings`, as restrições de `Field` recusando zero
+  e negativo, as duas pontas do intervalo fechado de `feature_min_completeness`, e a coerção do
+  Pydantic recusando valor não numérico.
 
-Quatro casos carregam mais peso que os outros. O do campo fora da allowlist impede que uma mudança
-distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. E o que prova que o
-contexto não vaza entre requisições consecutivas é o que separa o log de uma clínica do log de
-outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. O terceiro é o que prova
+- `tests/test_features.py` cobre os schemas de `app/models/features.py`: campo obrigatório, recusa de
+  `history_days` negativo e de valor não numérico, a coerção da data ISO para `date`, o cold start
+  com `values` vazio, e o campo extra da feature store que o `FeatureSnapshot` ignora em vez de
+  propagar.
+
+- `tests/test_feature_store_gateway.py` cobre o gateway: o identificador inválido recusado antes de
+  qualquer chamada HTTP e o válido no limite, o `404` virando `ClientNotFoundError` e não
+  indisponibilidade, o `500` e o timeout virando indisponibilidade, o corpo sem campo e o corpo que
+  não é JSON virando indisponibilidade sem expor a causa, o `X-Tenant-Id` enviado com o valor
+  recebido, o `Bearer` presente com `ML_FEATURE_STORE_TOKEN` configurado e ausente sem ele, o
+  `ML_FEATURE_STORE_TIMEOUT_SECONDS` que precisa chegar na chamada, a tradução do corpo no
+  contrato para `FeatureSnapshot`, e a data de corte: omitida, a chamada sai sem query nenhuma;
+  informada, sai como `feature_date` em ISO. Cobre ainda a falha de transporte que não é timeout,
+  como conexão recusada, que vira indisponibilidade pelo mesmo caminho sem passar por erro interno,
+  e as duas pernas do aviso de subida sobre a credencial de saída: ele aparece sem
+  `ML_FEATURE_STORE_TOKEN` configurado e cala com ele presente.
+
+- `tests/test_feature_service.py` cobre a regra de janela mínima: a fronteira `>=` do histórico, o
+  `insufficient_data` verdadeiro descartando os valores e a propagação de `feature_date` e
+  `feature_version` vindos do snapshot. São os dois eixos de identidade que existem hoje: o terceiro
+  do ADR [`0005`](../adr/0005-rastreabilidade-de-modelo.md), `model_version`, entra quando houver
+  modelo, porque hoje não há inferência. Cobre também as duas guardas do corte temporal do ADR
+  [`0012`](../adr/0012-data-de-corte-como-parametro-de-saida.md): a recusa de data futura, que
+  acontece antes de a fonte ser chamada, com a data de hoje aceita do outro lado dessa fronteira, e
+  as três fronteiras da guarda de honra, onde snapshot anterior ao corte pedido e snapshot igual a
+  ele são aceitos e só o posterior é recusado, porque nem todo dia gera materialização. Há teste
+  para o `feature_date` devolvido ser sempre o que a fonte informou, e nunca o que foi pedido.
+  Cobre ainda a guarda de identidade do ADR
+  [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md), nos três padrões de
+  divergência — só o `tenant_id`, só o `client_id`, e os dois —, o log da recusa nomeando o eixo que
+  divergiu sem escrever nenhum dos valores, a ausência de log de completude quando a identidade não
+  bate, e a precedência sobre a guarda de data: snapshot que diverge na identidade e também está
+  fora do corte pedido sai como erro de identidade, nunca de data. O `client_id` vindo do snapshot,
+  e não copiado do parâmetro, tem caso próprio, isolado porque com a guarda ativa os dois valores
+  são sempre iguais quando dá certo.
+
+- `tests/test_feature_completeness.py` cobre o log de completude: a fração calculada, a severidade
+  que só sobe a aviso com histórico suficiente, o desligamento em `0` e a ausência de nome de
+  feature nula na linha. Cobre também a janela de histórico que passou a entrar na linha, nos dois
+  ramos e nos dois níveis: com features e com o vetor vazio, em aviso quando o histórico é
+  suficiente e em informativo quando não é. É o par de números que explica o nível escolhido, sem o
+  qual um aviso sobre vetor vazio aparece sem nada que o justifique.
+
+- `tests/test_features_route.py` cobre a rota `/api/ml/features/{client_id}`: `feature_date` e
+  `feature_version` no corpo, os quatro mapeamentos de erro de origem gateway do ADR
+  [`0011`](../adr/0011-erro-de-dominio-para-status-http.md), o `500` da exceção base sem tradução, a
+  fronteira do cold start, as duas guardas, o gateway real que o provider devolve ligado ao cliente
+  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente. Os três mapeamentos de
+  origem serviço daquela tabela estão cobertos: o `400` da data futura, o `502` do snapshot fora do
+  corte e o `502` do snapshot de outra clínica ou outra paciente, este último com asserção de que
+  nenhum identificador aparece no corpo da resposta. Há também um caso de `422` para `feature_date`
+  fora do formato ISO, que fixa só o status: data malformada é erro de entrada e não `500`. Ele se
+  sobrepõe ao "não testa o framework" mais abaixo, e a sobreposição é reconhecida em vez de
+  justificada: o tipo declarado já está preso pelos dois casos do corte, que quebram se ele mudar,
+  então o que resta de exclusivo neste é o parser do FastAPI. Fica por ser contrato de rota barato
+  de manter, e é o primeiro a sair se algum dia custar manutenção.
+
+O `tests/conftest.py` guarda o que os arquivos compartilham: o cliente já com a credencial de
+serviço, a leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos
+loggers do uvicorn.
+
+Cinco casos carregam mais peso que os outros. **O primeiro** é o mais novo: o que prova que o
+`tenant_id` recebido no header é exatamente o que chega ao `fetch_snapshot`
+(`tests/test_features_route.py`). Ele é a única prova **ponta a ponta** de que uma clínica não lê o
+dado de outra — as camadas do meio têm as suas
+(`test_repassa_tenant_id_e_client_id_recebidos_para_a_fonte` no serviço e
+`test_envia_header_de_tenant_com_o_valor_recebido` no gateway), mas nenhuma delas cobre o caminho do
+header até a chamada à fonte. **O segundo**, o do campo fora da allowlist, impede que uma mudança
+distraída em `ALLOWED_CONTEXT_FIELDS` transforme o log em vazamento de PII. **O terceiro**, o que
+prova que o contexto não vaza entre requisições consecutivas, é o que separa o log de uma clínica do
+log de outra: se ele quebrar, o `tenant_id` de uma aparece na linha da seguinte. **O quarto** prova
 que o handler montado por `configure_logging` carrega o filtro de contexto: sem ele, apagar uma
 linha em `app/core/logging.py` deixaria a suíte inteira verde e o log de produção sairia sem
-`request_id`. E o quarto é o que prova que `/health` continua respondendo `200` quando o
+`request_id`. E **o quinto** prova que `/health` continua respondendo `200` quando o
 `/metrics` responde `503` por falta de token: a assimetria entre as duas rotas é decisão do ADR
 [`0010`](../adr/0010-credencial-de-servico-no-metrics.md), e sem esse teste um refactor bem
 intencionado uniformiza as duas e derruba o healthcheck do container.
@@ -76,11 +147,23 @@ válido independentemente de quais rotas o serviço venha a ter.
 ## O que a suíte se recusa a fazer
 
 **Não toca a rede.** Toda dependência externa é um *double*. Uma suíte que passa porque a máquina do
-dev tem um serviço no ar não está verde, está apenas não falsificada. Quando houver chamada externa,
-a prova é rodar a suíte com o serviço inalcançável e mostrar o resultado.
+dev tem um serviço no ar não está verde, está apenas não falsificada. A chamada externa existe:
+`HttpFeatureStoreGateway` (`app/gateways/feature_store.py`) busca o snapshot na feature store.
+
+O duplo entra em dois níveis, e confundi-los deixa um buraco. Quem testa a regra ou a rota
+(`tests/test_feature_service.py`, `tests/test_features_route.py`) dobra o `Protocol` `FeatureSource`
+com um objeto em memória: nesse nível não há HTTP nenhum para interceptar. Quem testa o próprio
+gateway (`tests/test_feature_store_gateway.py`) não pode fazer isso, porque o gateway **é** o HTTP;
+ali o duplo é um `httpx.MockTransport` injetado no `AsyncClient` que o teste passa ao construtor. É
+esse transporte que impede o socket, e é ele que o próximo gateway vai precisar copiar.
+
+A prova é rodar a suíte com `ML_FEATURE_STORE_URL` apontando para endereço inalcançável e mostrar o
+resultado igual.
 
 **Não testa o framework.** FastAPI valida tipo, aplica `response_model` e resolve dependência. O
-projeto testa a *sua* regra, não o motor embaixo dela.
+projeto testa a *sua* regra, não o motor embaixo dela. A exceção é o `422` de `feature_date`
+malformado, em `tests/test_features_route.py`, e ela está declarada como exceção no bullet daquele
+arquivo.
 
 **Não infla.** Cobertura não é placar. A suíte certa é a menor que ainda pega uma regressão real;
 cada caso a mais é custo em toda mudança futura do repositório. "Nada a acrescentar" é um resultado

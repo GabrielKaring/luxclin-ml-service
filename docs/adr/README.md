@@ -20,13 +20,23 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0008 | [Métricas em JSON próprio](0008-metricas-em-json-proprio.md) | Sem Prometheus, e o que fazer com o path `/metrics` |
 | 0009 | [PII fora do log por allowlist e revisão](0009-pii-em-log-por-revisao.md) | Sem mascaramento por regex, e por quê |
 | 0010 | [Credencial de serviço no `/metrics`](0010-credencial-de-servico-no-metrics.md) | Token de serviço, e por que o `/health` fica aberto |
+| 0011 | [Erro de domínio para status HTTP](0011-erro-de-dominio-para-status-http.md) | O mapa de 400, 404, 502 e 504 na rota de negócio |
+| 0012 | [Data de corte como parâmetro de saída](0012-data-de-corte-como-parametro-de-saida.md) | Pedir snapshot por data antes de a fonte aceitar, e a guarda que torna isso seguro |
+| 0013 | [Contrato do vetor antes do conjunto de features](0013-contrato-do-vetor-antes-do-conjunto-de-features.md) | O que qualquer feature tem de respeitar para entrar no vetor |
+| 0014 | [Identidade conferida na resposta da fonte](0014-identidade-conferida-na-resposta-da-fonte.md) | O snapshot diz de quem é, e é conferido contra o pedido |
 
-Os ADRs 0002 a 0006 decidem sobre código que **ainda não existe**: hoje o serviço tem duas rotas
-de processo, `/health` e `/metrics`, e nenhum modelo. Eles valem como contrato para as histórias de
-ML que vierem, e é contra eles que o review vai cobrar.
+Os ADRs 0003 a 0006 e o 0013 decidem sobre código que **ainda não existe**: o serviço não tem
+modelo, nem treino, nem inferência, e não calcula feature nenhuma. Eles valem como contrato para as
+histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 endereça quem escrever
+a materialização, do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa
+existe em `app/gateways/feature_store.py`, consumido pela rota de features.
 
-Os ADRs 0007 a 0010 são de outra natureza: decidem sobre código que **já existe**. O ferramental de
-qualidade veio da US-INFRA-005 e o resto, da US-INFRA-006. Eles registram por que o serviço recusa
-análise estática externa, por que as métricas não são Prometheus e por que o log não mascara texto.
-Cada um nomeia o que obrigaria a revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009
-nomeia o ponto em que o risco muda de tamanho.
+Os ADRs 0007 a 0012 e o 0014 são de outra natureza: decidem sobre código que **já existe**. O
+ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o 0011, o 0012 e o
+0014 da US-ML-001, junto da rota que eles descrevem. Eles registram por que o serviço recusa análise
+estática externa, por que as métricas não são Prometheus, por que o log não mascara texto, como erro
+de domínio — do gateway ou da própria camada de serviço — vira status HTTP, e por que a data de
+corte foi escolhida deste lado antes de a fonte aceitá-la, e por que a identidade declarada pela
+fonte é conferida contra o pedido em vez de copiada dele. Cada um nomeia o que obrigaria a
+revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009 nomeia o ponto em que o risco
+muda de tamanho.

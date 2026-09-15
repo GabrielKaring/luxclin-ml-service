@@ -47,12 +47,13 @@ O **porquê** de cada decisão, com os detalhes, está em
 
 | Assunto | Documento |
 |---|---|
-| Camadas: rota, serviço, schema | [01-camadas.md](docs/arquitetura/01-camadas.md) |
+| Camadas: rota, serviço, gateway, schema | [01-camadas.md](docs/arquitetura/01-camadas.md) |
 | Isolamento multi-tenant e o que ele ainda não protege | [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md) |
 | Configuração, `Settings` e variáveis `ML_` | [03-configuracao.md](docs/arquitetura/03-configuracao.md) |
 | Estratégia de testes e cobertura | [04-testes-pytest.md](docs/arquitetura/04-testes-pytest.md) |
 | LGPD: o que nunca entra em log | [05-lgpd-e-logs.md](docs/arquitetura/05-lgpd-e-logs.md) |
 | Containerização e build reprodutível | [06-containerizacao.md](docs/arquitetura/06-containerizacao.md) |
+| O que o vetor de features carrega, campo por campo | [07-dicionario-de-features.md](docs/arquitetura/07-dicionario-de-features.md) |
 | Decisões de arquitetura, todas | [docs/adr/](docs/adr/README.md) |
 | Fronteira do serviço: sem banco do Laravel, deploy próprio | [ADR 0001](docs/adr/0001-servico-de-ml-em-repositorio-separado.md) |
 | Onde a chamada à feature store pode viver | [ADR 0002](docs/adr/0002-acesso-a-dado-externo-isolado-em-gateway.md) |
@@ -64,6 +65,10 @@ O **porquê** de cada decisão, com os detalhes, está em
 | Métricas em JSON e o path `/metrics` | [ADR 0008](docs/adr/0008-metricas-em-json-proprio.md) |
 | Por que o log não mascara texto | [ADR 0009](docs/adr/0009-pii-em-log-por-revisao.md) |
 | Credencial de serviço e o `/health` aberto | [ADR 0010](docs/adr/0010-credencial-de-servico-no-metrics.md) |
+| Erro de domínio traduzido em status HTTP | [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md) |
+| Data de corte pedida à feature store | [ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md) |
+| O que qualquer feature tem de respeitar para entrar no vetor | [ADR 0013](docs/adr/0013-contrato-do-vetor-antes-do-conjunto-de-features.md) |
+| Identidade do snapshot conferida contra o pedido | [ADR 0014](docs/adr/0014-identidade-conferida-na-resposta-da-fonte.md) |
 | Ritual assistido, por dentro | `.claude/docs/dev-workflow.md` (local, fora do versionamento) |
 
 Documento descritivo (`docs/arquitetura/`) só fala de código que **existe**, apontando arquivo real.

@@ -12,14 +12,7 @@ GENERIC_ERROR_DETAIL = "Erro interno no serviço."
 
 
 class ErrorHandlingMiddleware:
-    """Converte exceção não tratada em `500` sem vazar o interior do serviço.
-
-    Fica **dentro** do `RequestContextMiddleware` de propósito: o contexto ainda
-    está publicado quando a exceção chega aqui, então o `request_id` entra no log
-    e no corpo, e a resposta ainda sobe pelo middleware de contexto, que escreve
-    o header. Tratar isso mais acima, onde o Starlette responde o `500` padrão,
-    pegaria o contexto já desfeito.
-    """
+    """Converte exceção não tratada em `500` sem vazar o interior do serviço."""
 
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app = app

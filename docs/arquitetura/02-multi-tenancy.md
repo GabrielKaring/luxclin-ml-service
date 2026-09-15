@@ -27,18 +27,32 @@ regra não tem como esquecer que ela é por clínica, porque o identificador est
 A dependência é declarada por rota, com `Depends(require_tenant_id)`. **Toda rota de negócio
 precisa dela.**
 
+## Onde ela guarda a porta hoje
+
+A primeira rota de negócio do serviço é `GET /api/ml/features/{client_id}`
+(`app/api/routes/features.py`), e ela depende de `require_tenant_id`. O `tenant_id` validado não
+para na rota: ele desce para `get_feature_vector` (`app/services/feature_service.py`) e chega como
+parâmetro obrigatório ao `fetch_snapshot` do gateway (`app/gateways/feature_store.py`), que o envia
+à feature store no header `X-Tenant-Id`. O identificador do cliente sozinho nunca endereça a
+consulta, e é isso que impede uma clínica de ler o dado de outra.
+
+A ida tem uma contrapartida na volta. A camada de serviço confere o `tenant_id` e o `client_id` que
+a **fonte** declara no snapshot contra os que foram pedidos, e recusa a resposta com `502` se
+divergirem, pelo ADR [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md). É a única
+guarda do serviço que **detecta** dado de uma clínica chegando a outra, em vez de apenas exigir que
+o tenant seja declarado: sem ela, uma fonte que ignore o header, resolva o tenant pelo token ou
+erre um `join` entregaria o vetor de outra clínica rotulado com a pedida, e nada quebraria.
+
+As rotas de processo, `/health` (`app/api/routes/health.py`) e `/metrics`
+(`app/api/routes/metrics.py`), legitimamente **não** exigem tenant: ambas falam do processo,
+devolvendo status, nome, versão, ambiente e tempo de vida, e nada mais. Um health check que
+exigisse credencial de clínica não serviria para o orquestrador verificar se o container subiu.
+
 ## O que isso ainda não protege
 
-Sendo honesto sobre o estado atual: a garantia é **estrutural**, não aplicada. Não existe hoje
-nenhuma rota de negócio no serviço. As duas rotas que existem, `/health`
-(`app/api/routes/health.py`) e `/metrics` (`app/api/routes/metrics.py`), legitimamente **não**
-exigem tenant: ambas falam do processo, devolvendo status, nome, versão, ambiente e tempo de
-vida, e nada mais. Um health check que exigisse credencial de clínica não
-serviria para o orquestrador verificar se o container subiu.
-
-Ou seja, `require_tenant_id` está escrito e testado, mas ainda não guarda nenhuma porta. A primeira
-história que criar rota de negócio precisa tratar isso como critério de aceite explícito, e não
-supor que o isolamento já está garantido porque a função existe.
+A garantia continua **estrutural**, não aplicada: nada no serviço obriga uma rota nova a declarar a
+dependência. Rota de negócio que nascer sem `require_tenant_id` vaza dado entre clínicas sem que
+nenhum teste existente falhe, e é por isso que a regra é cobrada no review.
 
 `require_tenant_id` não é mais o único código que lê o `X-Tenant-Id`: o `RequestContextMiddleware`
 (`app/core/middleware.py`) também lê o header, para que o `tenant_id` apareça no log da requisição.
@@ -55,7 +69,8 @@ de `require_tenant_id` deve justificar por escrito por que não depende, no pró
 tenant, porque não devolve nada de clínica nenhuma, e exige credencial de serviço
 (`require_service_token`, em `app/core/security.py`), porque o que devolve é estado do processo e
 não interessa a quem está fora. Uma pergunta é "de qual clínica é este dado"; a outra é "quem está
-perguntando". Rota de negócio vai precisar responder às duas.
+perguntando". A rota de features responde às duas: `require_service_token` no router, e por isso
+antes, e `require_tenant_id` na assinatura.
 
 ## O que já está coberto por teste
 
@@ -64,16 +79,19 @@ requisição sem o header devolve `400`, e requisição com o header devolve `20
 `tenant_id` recebido. O teste não usa a aplicação real de propósito: ele exercita a dependência
 isoladamente, então continua válido independentemente de quais rotas existam.
 
-## O que ainda precisa ser resolvido quando houver dado
+## O que ainda precisa ser resolvido
 
-Três coisas que a dependência sozinha não resolve, e que pertencem à história que trouxer a
-primeira consulta de dado:
+Duas coisas que a dependência sozinha não resolve. A primeira delas, a propagação do `tenant_id`
+até a consulta, saiu desta lista com a rota de features, e está descrita em "Onde ela guarda a
+porta hoje". Restam:
 
-1. **Propagação.** O `tenant_id` recebido precisa viajar até a consulta à feature store. Uma
-   requisição que passa pela dependência e depois busca dado sem filtrar por clínica cumpre o
-   contrato do header e vaza mesmo assim.
-2. **Autenticidade.** Hoje o header é aceito como veio. Um header que qualquer cliente pode
-   inventar não é autorização, é convenção. A autenticação entre Laravel e este serviço é assunto
-   próprio e ainda não existe no código de nenhum dos dois lados.
-3. **Separação no treino.** Modelo treinado com dado de várias clínicas exige decisão explícita
+1. **Autenticidade do header.** Quem chama já se autentica: `require_service_token` exige o
+   `ML_SERVICE_TOKEN` antes de qualquer rota de negócio. O que não é verificado é a **clínica que
+   ele afirma**: o `X-Tenant-Id` é aceito como veio, então um chamador legítimo com a credencial
+   certa pode pedir dado de qualquer tenant. Autenticar quem pergunta não é o mesmo que provar de
+   quem é o dado, e amarrar os dois é decisão de contrato com o Laravel, ainda não tomada. A
+   conferência da clínica declarada pela **fonte**, descrita em "Onde ela guarda a porta hoje", não
+   fecha esta lacuna: ela prova de quem a fonte diz que é o dado, não que o chamador tinha direito a
+   pedi-lo.
+2. **Separação no treino.** Modelo treinado com dado de várias clínicas exige decisão explícita
    sobre o que é agregado legítimo e o que é vazamento entre tenants.
