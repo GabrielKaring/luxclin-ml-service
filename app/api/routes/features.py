@@ -33,11 +33,9 @@ def get_feature_source(
     gateway satisfaz o protocolo: sem herança, a conformidade só existe onde
     alguém declara o contrato.
 
-    A ausência do cliente é erro, não caminho alternativo. O gateway sabe abrir
-    um cliente próprio, e é isso que torna o silêncio perigoso aqui: sem o
-    `lifespan`, cada requisição voltaria a pagar handshake e nada falharia nem
-    apareceria em log. O pool é infraestrutura do próprio processo, então
-    faltar significa app montada errada.
+    A ausência do cliente é erro, não caminho alternativo: o pool é
+    infraestrutura do próprio processo, então faltar significa app montada sem
+    o `lifespan`, e não uma fonte indisponível.
     """
     client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
     if client is None:

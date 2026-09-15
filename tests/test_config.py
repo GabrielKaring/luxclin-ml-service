@@ -65,3 +65,24 @@ def test_rejeita_valor_nao_numerico_na_construcao(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("valor_valido", ["0", "1", "0.5"])
+def test_aceita_feature_min_completeness_nos_limites_do_intervalo(
+    monkeypatch: pytest.MonkeyPatch, valor_valido: str
+) -> None:
+    monkeypatch.setenv("ML_FEATURE_MIN_COMPLETENESS", valor_valido)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.feature_min_completeness == float(valor_valido)
+
+
+@pytest.mark.parametrize("valor_invalido", ["-0.1", "1.1"])
+def test_rejeita_feature_min_completeness_fora_do_intervalo(
+    monkeypatch: pytest.MonkeyPatch, valor_invalido: str
+) -> None:
+    monkeypatch.setenv("ML_FEATURE_MIN_COMPLETENESS", valor_invalido)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

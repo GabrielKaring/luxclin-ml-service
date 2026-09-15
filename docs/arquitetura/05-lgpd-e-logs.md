@@ -129,6 +129,13 @@ cumprido em quatro pontos, todos verificáveis no código:
   cliente" é propriedade da paciente, correlacionável ao `client_id` pelo `request_id`, e num
   domínio clínico é dado de saúde inferido sem escrever valor.
 
+O aviso de completude tem uma limitação conhecida, e ela é de observabilidade, não de LGPD: ele sai
+**por requisição**, então uma materialização quebrada no Laravel gera volume proporcional ao
+tráfego, e não ao número de incidentes. O sinal agregado por tenant é trabalho próprio — exige
+decidir estado por clínica, janela de agregação e comportamento com múltiplos workers — e o ponto de
+partida é o ADR [`0008`](../adr/0008-metricas-em-json-proprio.md), que já decidiu o formato das
+métricas.
+
 ## Quando houver modelo
 
 Duas regras que não são óbvias e que pertencem a este documento tanto quanto ao de ML:

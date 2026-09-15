@@ -189,6 +189,27 @@ def test_nao_envia_bearer_quando_token_nao_configurado() -> None:
     assert "Authorization" not in requisicoes[0].headers
 
 
+def test_usa_timeout_configurado_em_settings_na_chamada_http() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(
+        _handler, settings=Settings(feature_store_timeout_seconds=12.5)
+    )
+
+    buscar(gateway, "tenant-1", "cliente-1")
+
+    assert requisicoes[0].extensions["timeout"] == {
+        "connect": 12.5,
+        "read": 12.5,
+        "write": 12.5,
+        "pool": 12.5,
+    }
+
+
 def test_resposta_200_no_contrato_traduz_campos_para_feature_snapshot() -> None:
     gateway, _ = gateway_com_transporte(resposta_json(200, SNAPSHOT_VALIDO))
 

@@ -4,21 +4,23 @@ from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from app.api.routes.features import get_feature_source
 from app.core.config import Settings, get_settings
 from app.gateways.feature_store import (
     ClientNotFoundError,
     FeatureStoreError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
+    HttpFeatureStoreGateway,
     InvalidIdentifierError,
 )
 from app.main import app as fastapi_app
-from app.api.routes.features import get_feature_source
 from app.models.features import FeatureSnapshot
 
 TENANT_HEADER = {"X-Tenant-Id": "clinica-1"}
-SERVICE_TOKEN = "token-de-servico-valido"
+SERVICE_TOKEN = "token-de-servico-valido"  # noqa: S105
 AUTH_HEADER = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
 CLIENT_ID = "cliente-opaco-123"
 
@@ -67,9 +69,7 @@ def limpa_chamadas_do_duplo() -> Iterator[None]:
 
 @pytest.fixture
 def client_autenticado() -> Iterator[TestClient]:
-    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
-        service_token=SERVICE_TOKEN
-    )
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=SERVICE_TOKEN)
     with TestClient(fastapi_app) as client:
         yield client
     fastapi_app.dependency_overrides.clear()
@@ -79,7 +79,7 @@ def sobrescreve_fonte(source: FakeFeatureSource) -> None:
     fastapi_app.dependency_overrides[get_feature_source] = lambda: source
 
 
-def test_devolve_200_com_os_tres_eixos_de_identidade(
+def test_devolve_200_com_feature_date_e_feature_version(
     client_autenticado: TestClient,
 ) -> None:
     sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
@@ -163,9 +163,7 @@ def test_historico_exatamente_no_minimo_ja_e_suficiente(
 def test_rejeita_requisicao_sem_tenant(client_autenticado: TestClient) -> None:
     sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
 
-    resposta = client_autenticado.get(
-        f"/api/ml/features/{CLIENT_ID}", headers=AUTH_HEADER
-    )
+    resposta = client_autenticado.get(f"/api/ml/features/{CLIENT_ID}", headers=AUTH_HEADER)
 
     assert resposta.status_code == 400
     assert FakeFeatureSource.chamadas == []
@@ -223,9 +221,18 @@ def test_tenant_id_recebido_no_header_e_o_que_chega_ao_gateway(
     assert FakeFeatureSource.chamadas == [("clinica-especifica-42", CLIENT_ID)]
 
 
+def test_get_feature_source_devolve_gateway_ligado_ao_cliente_do_lifespan() -> None:
+    with TestClient(fastapi_app) as client:
+        request = Request({"type": "http", "app": client.app, "headers": []})
+
+        source = get_feature_source(request, Settings(service_token=SERVICE_TOKEN))
+
+    assert isinstance(source, HttpFeatureStoreGateway)
+
+
 def test_get_feature_source_levanta_runtime_error_sem_http_client_no_lifespan() -> None:
     with TestClient(fastapi_app, raise_server_exceptions=False) as client:
-        del client.app.state.http_client
+        del fastapi_app.state.http_client
         fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
             service_token=SERVICE_TOKEN
         )

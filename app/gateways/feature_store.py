@@ -70,7 +70,7 @@ class HttpFeatureStoreGateway:
     informar, porque é ele que impede uma clínica de ler o dado de outra.
     """
 
-    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
         self._settings = settings
         self._client = client
 
@@ -105,10 +105,7 @@ class HttpFeatureStoreGateway:
 
     async def _get(self, url: str, headers: dict[str, str]) -> httpx.Response:
         timeout = self._settings.feature_store_timeout_seconds
-        if self._client is not None:
-            return await self._client.get(url, headers=headers, timeout=timeout)
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            return await client.get(url, headers=headers)
+        return await self._client.get(url, headers=headers, timeout=timeout)
 
     def _snapshot_url(self, client_id: str) -> str:
         base = self._settings.feature_store_url.rstrip("/")

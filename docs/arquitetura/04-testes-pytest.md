@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Cento e trinta e cinco casos em `tests/`, rodando com `pytest`:
+Cento e quarenta e dois casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -33,7 +33,8 @@ Cento e trinta e cinco casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_config.py` cobre o `Settings`: os padrões quando o ambiente está vazio, a leitura do
   prefixo `ML_` depois de limpar o cache do `get_settings`, as restrições de `Field` recusando zero
-  e negativo, e a coerção do Pydantic recusando valor não numérico.
+  e negativo, as duas pontas do intervalo fechado de `feature_min_completeness`, e a coerção do
+  Pydantic recusando valor não numérico.
 
 - `tests/test_features.py` cobre os schemas de `app/models/features.py`: campo obrigatório, recusa de
   `history_days` negativo e de valor não numérico, a coerção da data ISO para `date`, o cold start
@@ -44,8 +45,9 @@ Cento e trinta e cinco casos em `tests/`, rodando com `pytest`:
   qualquer chamada HTTP e o válido no limite, o `404` virando `ClientNotFoundError` e não
   indisponibilidade, o `500` e o timeout virando indisponibilidade, o corpo sem campo e o corpo que
   não é JSON virando indisponibilidade sem expor a causa, o `X-Tenant-Id` enviado com o valor
-  recebido, o `Bearer` presente com `ML_FEATURE_STORE_TOKEN` configurado e ausente sem ele, e a
-  tradução do corpo no contrato para `FeatureSnapshot`.
+  recebido, o `Bearer` presente com `ML_FEATURE_STORE_TOKEN` configurado e ausente sem ele, o
+  `ML_FEATURE_STORE_TIMEOUT_SECONDS` que precisa chegar na chamada, e a tradução do corpo no
+  contrato para `FeatureSnapshot`.
 
 - `tests/test_feature_service.py` cobre a regra de janela mínima: a fronteira `>=` do histórico, o
   `insufficient_data` verdadeiro descartando os valores e a propagação de `feature_date` e
@@ -60,8 +62,8 @@ Cento e trinta e cinco casos em `tests/`, rodando com `pytest`:
 - `tests/test_features_route.py` cobre a rota `/api/ml/features/{client_id}`: `feature_date` e
   `feature_version` no corpo, os quatro mapeamentos de erro do ADR
   [`0011`](../adr/0011-erro-de-dominio-para-status-http.md), o `500` da exceção base sem tradução, a
-  fronteira do cold start, as duas guardas e o `RuntimeError` quando a app sobe sem o cliente HTTP
-  do `lifespan`.
+  fronteira do cold start, as duas guardas, o gateway real que o provider devolve ligado ao cliente
+  do `lifespan`, e o `RuntimeError` quando a app sobe sem esse cliente.
 
 O `tests/conftest.py` guarda o que os arquivos compartilham: o cliente já com a credencial de
 serviço, a leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos
