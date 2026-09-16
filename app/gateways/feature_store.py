@@ -1,18 +1,24 @@
 import logging
 import re
 from datetime import date
+from typing import TypeVar
 from urllib.parse import quote
 
 import httpx
+from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.models.features import FeatureSnapshot
+from app.models.propensity import AGE_BAND_PATTERN, AgeBandPropensitySnapshot
 
 logger = logging.getLogger(__name__)
 
 FEATURE_STORE_TENANT_HEADER = "X-Tenant-Id"
 
 _SAFE_IDENTIFIER = re.compile(r"(?!\.+$)[A-Za-z0-9._-]{1,64}")
+_SAFE_AGE_BAND = re.compile(AGE_BAND_PATTERN)
+
+_SnapshotT = TypeVar("_SnapshotT", bound=BaseModel)
 
 
 def log_feature_store_token_status(settings: Settings) -> None:
@@ -39,8 +45,12 @@ class ClientNotFoundError(FeatureStoreError):
     """A fonte não conhece esse cliente nesta clínica."""
 
 
+class AgeBandNotFoundError(FeatureStoreError):
+    """A fonte não tem agregado dessa faixa etária nesta clínica."""
+
+
 class InvalidIdentifierError(FeatureStoreError):
-    """O `tenant_id` ou o `client_id` recebido não tem forma de identificador."""
+    """Um valor recebido do pedido não tem a forma esperada."""
 
 
 class HttpFeatureStoreGateway:
@@ -55,11 +65,29 @@ class HttpFeatureStoreGateway:
     ) -> FeatureSnapshot:
         _require_identifier(tenant_id, "tenant_id")
         _require_identifier(client_id, "client_id")
-        url = self._snapshot_url(client_id)
-        headers = self._headers(tenant_id)
-        params = self._params(feature_date)
+        response = await self._request(
+            self._snapshot_url(client_id), self._headers(tenant_id), self._params(feature_date)
+        )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise ClientNotFoundError("Cliente sem registro na feature store.")
+        return self._to_model(response, FeatureSnapshot)
+
+    async def fetch_age_band_propensity(
+        self, *, tenant_id: str, age_band: str, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot:
+        _require_identifier(tenant_id, "tenant_id")
+        _require_age_band(age_band)
+        params = self._params(feature_date) | {"age_band": age_band}
+        response = await self._request(self._propensity_url(), self._headers(tenant_id), params)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise AgeBandNotFoundError("Faixa etária sem agregado nesta clínica.")
+        return self._to_model(response, AgeBandPropensitySnapshot)
+
+    async def _request(
+        self, url: str, headers: dict[str, str], params: dict[str, str]
+    ) -> httpx.Response:
         try:
-            response = await self._get(url, headers, params)
+            return await self._get(url, headers, params)
         except httpx.TimeoutException as exc:
             logger.warning("Feature store excedeu o tempo de espera.")
             raise FeatureStoreTimeoutError("Feature store excedeu o tempo de espera.") from exc
@@ -67,17 +95,13 @@ class HttpFeatureStoreGateway:
             logger.warning("Falha de transporte com a feature store: %s.", type(exc).__name__)
             raise FeatureStoreUnavailableError("Feature store indisponível.") from exc
 
-        return self._to_snapshot(response)
-
-    def _to_snapshot(self, response: httpx.Response) -> FeatureSnapshot:
-        if response.status_code == httpx.codes.NOT_FOUND:
-            raise ClientNotFoundError("Cliente sem registro na feature store.")
+    def _to_model(self, response: httpx.Response, model: type[_SnapshotT]) -> _SnapshotT:
         if response.is_error:
             logger.warning("Feature store respondeu com falha: status %s.", response.status_code)
             raise FeatureStoreUnavailableError("Feature store indisponível.")
 
         try:
-            return FeatureSnapshot.model_validate(response.json())
+            return model.model_validate(response.json())
         except ValueError:
             logger.warning("Resposta da feature store fora do contrato esperado.")
             raise FeatureStoreUnavailableError("Resposta da feature store inválida.") from None
@@ -91,6 +115,10 @@ class HttpFeatureStoreGateway:
     def _snapshot_url(self, client_id: str) -> str:
         base = self._settings.feature_store_url.rstrip("/")
         return f"{base}/clients/{quote(client_id, safe='')}"
+
+    def _propensity_url(self) -> str:
+        base = self._settings.feature_store_url.rstrip("/")
+        return f"{base}/procedure-propensity"
 
     def _params(self, feature_date: date | None) -> dict[str, str]:
         if feature_date is None:
@@ -108,3 +136,8 @@ class HttpFeatureStoreGateway:
 def _require_identifier(value: str, field: str) -> None:
     if not _SAFE_IDENTIFIER.fullmatch(value):
         raise InvalidIdentifierError(f"Valor inválido para {field}.")
+
+
+def _require_age_band(value: str) -> None:
+    if not _SAFE_AGE_BAND.fullmatch(value):
+        raise InvalidIdentifierError("Valor inválido para age_band.")

@@ -3,6 +3,11 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
+AGE_PATTERN = r"(0|[1-9]\d{0,2})"
+CLOSED_BAND_PATTERN = rf"{AGE_PATTERN}-{AGE_PATTERN}"
+OPEN_BAND_PATTERN = rf"{AGE_PATTERN}\+"
+AGE_BAND_PATTERN = rf"(?:{CLOSED_BAND_PATTERN}|{OPEN_BAND_PATTERN})"
+
 
 class AgeBand(BaseModel):
     """Uma faixa etária configurada, com o rótulo que a consulta e a resposta usam."""
@@ -49,3 +54,22 @@ class AgeBandPropensity(BaseModel):
     model_version: str
     low_confidence: bool
     recommendations: list[ProcedurePropensity]
+
+
+class ProcedureShare(BaseModel):
+    """A fração dos pacientes de uma faixa que realizou o procedimento na clínica."""
+
+    procedure_id: str
+    procedure_name: str
+    share: float = Field(ge=0.0, le=1.0)
+
+
+class AgeBandPropensitySnapshot(BaseModel):
+    """O que a fonte devolve para uma faixa etária de uma clínica numa data de corte."""
+
+    tenant_id: str
+    age_band: str
+    feature_date: date
+    feature_version: str
+    sample_size: int = Field(ge=0)
+    procedures: list[ProcedureShare]

@@ -7,8 +7,10 @@ from pydantic import ValidationError
 from app.models.propensity import (
     AgeBand,
     AgeBandPropensity,
+    AgeBandPropensitySnapshot,
     PatientPropensity,
     ProcedurePropensity,
+    ProcedureShare,
 )
 
 
@@ -168,3 +170,64 @@ def test_age_band_propensity_nao_tem_default_para_as_flags_de_decisao(campo_ause
 def test_age_band_propensity_recusa_age_band_nulo() -> None:
     with pytest.raises(ValidationError):
         AgeBandPropensity.model_validate(age_band_propensity_payload(age_band=None))
+
+
+def age_band_propensity_snapshot_payload(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "tenant_id": "tenant-1",
+        "age_band": "18-24",
+        "feature_date": "2026-09-01",
+        "feature_version": "v1",
+        "sample_size": 42,
+        "procedures": [
+            {"procedure_id": "proc-1", "procedure_name": "Peeling", "share": 0.5},
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize("share", [0.0, 1.0])
+def test_procedure_share_aceita_share_nos_limites(share: float) -> None:
+    procedimento = ProcedureShare.model_validate(
+        {"procedure_id": "proc-1", "procedure_name": "Peeling", "share": share}
+    )
+
+    assert procedimento.share == share
+
+
+@pytest.mark.parametrize("share", [-0.1, 1.1])
+def test_procedure_share_recusa_share_fora_dos_limites(share: float) -> None:
+    with pytest.raises(ValidationError):
+        ProcedureShare.model_validate(
+            {"procedure_id": "proc-1", "procedure_name": "Peeling", "share": share}
+        )
+
+
+@pytest.mark.parametrize(
+    "campo_ausente", ["tenant_id", "age_band", "feature_date", "feature_version"]
+)
+def test_age_band_propensity_snapshot_exige_identidade_completa(campo_ausente: str) -> None:
+    payload = age_band_propensity_snapshot_payload()
+    del payload[campo_ausente]
+
+    with pytest.raises(ValidationError) as excinfo:
+        AgeBandPropensitySnapshot.model_validate(payload)
+
+    campos_com_erro = {erro["loc"][0] for erro in excinfo.value.errors()}
+    assert campo_ausente in campos_com_erro
+
+
+def test_age_band_propensity_snapshot_recusa_sample_size_negativo() -> None:
+    with pytest.raises(ValidationError):
+        AgeBandPropensitySnapshot.model_validate(
+            age_band_propensity_snapshot_payload(sample_size=-1)
+        )
+
+
+def test_age_band_propensity_snapshot_aceita_sample_size_zero() -> None:
+    snapshot = AgeBandPropensitySnapshot.model_validate(
+        age_band_propensity_snapshot_payload(sample_size=0)
+    )
+
+    assert snapshot.sample_size == 0

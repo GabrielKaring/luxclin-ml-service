@@ -6,15 +6,18 @@ from datetime import date
 import httpx
 import pytest
 
-from app.core.config import Settings
+from app.core.config import Settings, parse_age_bands
 from app.gateways.feature_store import (
+    AgeBandNotFoundError,
     ClientNotFoundError,
+    FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
     HttpFeatureStoreGateway,
     InvalidIdentifierError,
     log_feature_store_token_status,
 )
 from app.models.features import FeatureSnapshot
+from app.models.propensity import AgeBand, AgeBandPropensitySnapshot
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -58,6 +61,29 @@ def buscar(
     return asyncio.run(
         gateway.fetch_snapshot(tenant_id=tenant_id, client_id=client_id, feature_date=feature_date)
     )
+
+
+def buscar_propensao_por_faixa(
+    gateway: HttpFeatureStoreGateway,
+    tenant_id: str,
+    age_band: str,
+    feature_date: date | None = None,
+) -> AgeBandPropensitySnapshot:
+    return asyncio.run(
+        gateway.fetch_age_band_propensity(
+            tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
+        )
+    )
+
+
+AGE_BAND_SNAPSHOT_VALIDO: dict[str, object] = {
+    "tenant_id": "tenant-1",
+    "age_band": "18-24",
+    "feature_date": "2026-09-01",
+    "feature_version": "v1",
+    "sample_size": 42,
+    "procedures": [{"procedure_id": "proc-1", "procedure_name": "Peeling", "share": 0.5}],
+}
 
 
 SNAPSHOT_VALIDO: dict[str, object] = {
@@ -301,3 +327,120 @@ def test_nao_avisa_na_subida_quando_token_configurado(
         log_feature_store_token_status(Settings(feature_store_token=TOKEN_VALIDO))
 
     assert not any("ML_FEATURE_STORE_TOKEN" in registro.getMessage() for registro in caplog.records)
+
+
+def test_fetch_age_band_propensity_monta_url_query_e_header_de_tenant() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=AGE_BAND_SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar_propensao_por_faixa(gateway, "tenant-abc", "18-24", feature_date=date(2026, 3, 5))
+
+    requisicao = requisicoes[0]
+    assert requisicao.url.path.endswith("/procedure-propensity")
+    assert dict(requisicao.url.params) == {"age_band": "18-24", "feature_date": "2026-03-05"}
+    assert requisicao.headers["X-Tenant-Id"] == "tenant-abc"
+
+
+def test_fetch_age_band_propensity_sem_feature_date_nao_envia_query_de_data() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=AGE_BAND_SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+    assert dict(requisicoes[0].url.params) == {"age_band": "18-24"}
+
+
+def test_resposta_404_em_propensao_por_faixa_vira_age_band_not_found() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(404, {"detail": "not found"}))
+
+    with pytest.raises(AgeBandNotFoundError):
+        buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+
+def test_resposta_404_em_fetch_snapshot_continua_client_not_found_apos_o_refactor() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(404, {"detail": "not found"}))
+
+    with pytest.raises(ClientNotFoundError):
+        buscar(gateway, "tenant-1", "cliente-1")
+
+
+def test_resposta_500_em_propensao_por_faixa_vira_indisponibilidade() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(500, {"detail": "boom"}))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+
+def test_timeout_em_propensao_por_faixa_vira_timeout() -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("tempo esgotado", request=request)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    with pytest.raises(FeatureStoreTimeoutError):
+        buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+
+def test_corpo_fora_do_contrato_em_propensao_por_faixa_vira_indisponibilidade() -> None:
+    payload_incompleto: dict[str, object] = {
+        "age_band": "18-24",
+        "feature_version": "v1",
+    }
+    gateway, _ = gateway_com_transporte(resposta_json(200, payload_incompleto))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+
+def test_rejeita_tenant_id_invalido_em_propensao_por_faixa_sem_fazer_chamada_http() -> None:
+    gateway, transporte = gateway_com_transporte(resposta_json(200, AGE_BAND_SNAPSHOT_VALIDO))
+
+    with pytest.raises(InvalidIdentifierError):
+        buscar_propensao_por_faixa(gateway, "..", "18-24")
+
+    assert transporte.chamadas == []
+
+
+@pytest.mark.parametrize("rotulo", ["18-24", "65+", "0-17"])
+def test_aceita_rotulo_de_faixa_etaria_valido(rotulo: str) -> None:
+    gateway, transporte = gateway_com_transporte(resposta_json(200, AGE_BAND_SNAPSHOT_VALIDO))
+
+    buscar_propensao_por_faixa(gateway, "tenant-1", rotulo)
+
+    assert len(transporte.chamadas) == 1
+
+
+@pytest.mark.parametrize(
+    "rotulo",
+    ["18a24", "18-", "+65", "65", "65-", "018-024", "1000+", "", "65 ", " 18-24"],
+)
+def test_rejeita_rotulo_de_faixa_etaria_invalido_sem_chamada_http_nem_eco_do_valor(
+    rotulo: str,
+) -> None:
+    gateway, transporte = gateway_com_transporte(resposta_json(200, AGE_BAND_SNAPSHOT_VALIDO))
+
+    with pytest.raises(InvalidIdentifierError) as excinfo:
+        buscar_propensao_por_faixa(gateway, "tenant-1", rotulo)
+
+    assert transporte.chamadas == []
+    if rotulo:
+        assert rotulo not in str(excinfo.value)
+
+
+@pytest.mark.parametrize("faixa", parse_age_bands("18-24,25-34,35-44,45-54,55-64,65+,0-17,99+"))
+def test_rotulo_aceito_pelo_settings_nao_e_recusado_pelo_gateway(faixa: AgeBand) -> None:
+    gateway, transporte = gateway_com_transporte(resposta_json(200, AGE_BAND_SNAPSHOT_VALIDO))
+
+    buscar_propensao_por_faixa(gateway, "tenant-1", faixa.label)
+
+    assert len(transporte.chamadas) == 1

@@ -5,13 +5,12 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from app.models.propensity import AgeBand
+from app.models.propensity import CLOSED_BAND_PATTERN, OPEN_BAND_PATTERN, AgeBand
 
 DEFAULT_AGE_BANDS = "18-24,25-34,35-44,45-54,55-64,65+"
 
-_AGE = r"(0|[1-9]\d{0,2})"
-_CLOSED_BAND = re.compile(rf"{_AGE}-{_AGE}")
-_OPEN_BAND = re.compile(rf"{_AGE}\+")
+_CLOSED_BAND = re.compile(CLOSED_BAND_PATTERN)
+_OPEN_BAND = re.compile(OPEN_BAND_PATTERN)
 
 
 class Settings(BaseSettings):
