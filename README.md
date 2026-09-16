@@ -138,6 +138,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
 | `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
+| `ML_AGE_BANDS` | `18-24,25-34,35-44,45-54,55-64,65+` | Faixas etárias da propensão, em ordem crescente e contíguas; só a última pode ser aberta (`65+`). Vale para o serviço inteiro: não há override por clínica. |
 
 ## Fronteiras do serviço
 
