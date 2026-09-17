@@ -95,11 +95,11 @@ do recorte etário pedido **e** tem pelo menos `ML_PROPENSITY_MIN_SAMPLE` casos 
 o que o verdadeiro significa.
 
 Na do paciente ele diz que o ranking **não** é da faixa dele, o que acontece em três situações: a
-idade não casou em faixa nenhuma (ausente, fora do plausível, ou abaixo da primeira faixa), a faixa
-casou mas a fonte não tem agregado dela, ou tem mas com amostra abaixo do mínimo. Nas três a resposta
-recai no agregado geral da clínica e `age_band` vem nulo. Se a clínica não tiver nem o agregado geral,
-a resposta ainda é `200`, com `recommendations` vazio: ausência de base para recomendar não é erro do
-chamador.
+idade não casou em faixa nenhuma (ausente, fora do plausível, abaixo da primeira faixa, ou acima da
+última quando ela for fechada), a faixa casou mas a fonte não tem agregado dela, ou tem mas com
+amostra abaixo do mínimo. Nas três a resposta recai no agregado geral da clínica e `age_band` vem
+nulo. Se a clínica não tiver nem o agregado geral, a resposta ainda é `200`, com `recommendations`
+vazio: ausência de base para recomendar não é erro do chamador.
 
 Na de faixa etária não há recaída nenhuma — quem pede a faixa recebe a faixa — e o verdadeiro diz só
 que a faixa pedida tem amostra curta. A faixa precisa estar em `ML_AGE_BANDS`: rótulo fora da

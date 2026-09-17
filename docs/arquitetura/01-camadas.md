@@ -119,23 +119,25 @@ separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separ
 ## Gateway, o acesso a dado externo
 
 `app/gateways/` guarda o I/O com a fonte externa, e é o único lugar do repositório que fala com a
-feature store. O `httpx` aparece em mais dois lugares,
-e nenhum deles faz chamada: `app/main.py` cria o cliente no `lifespan`, e `app/api/dependencies.py`
-o entrega ao gateway. Hoje a pasta tem um habitante, `HttpFeatureStoreGateway`
-(`feature_store.py`), que busca o snapshot na feature store, valida a resposta contra
-`FeatureSnapshot` e converte falha de rede em erro de domínio. A data de corte pedida, quando
-existe, sai como query param da chamada; a decisão de recusar data futura não é dele, e sim da
-camada de serviço, que é onde a regra mora.
+feature store. O `httpx` aparece em mais dois lugares, e nenhum deles faz chamada: `app/main.py`
+cria o cliente no `lifespan`, e `app/api/dependencies.py` o entrega ao gateway. Hoje a pasta tem um
+habitante, `HttpFeatureStoreGateway` (`feature_store.py`), que busca na feature store o snapshot de
+um cliente e o agregado de propensão de uma faixa, ou o geral da clínica quando a faixa é omitida,
+valida cada resposta contra o schema dela e
+converte falha de rede em erro de domínio. A data de corte pedida, quando existe, sai como query
+param da chamada; a decisão de recusar data futura não é dele, e sim da camada de serviço, que é
+onde a regra mora.
 
-O contrato é um `typing.Protocol`, `FeatureSource`, e ele mora em `app/services/feature_service.py`,
-junto de quem consome. O gateway o satisfaz por forma, sem herdar nada, e **o serviço não importa o
-gateway**: quem escolhe a implementação concreta é `get_feature_store_gateway`
-(`app/api/dependencies.py`), o provider único das rotas de negócio. Ele devolve o gateway concreto, e
-cada rota o anota com o protocolo que consome: `FeatureSource` na de features, `PropensitySource` na
-de propensão. Essa anotação é declaração, não verificação — o `Depends` é metadado, e o type
-checker toma o protocolo por verdade. Quem confronta o gateway com os dois protocolos são as duas
-atribuições no topo do mesmo arquivo, e é ali que o `mypy` confere a conformidade. É isso que deixa
-a regra testável com um duplo em memória, sem rede.
+O contrato é um `typing.Protocol`, e ele mora junto de quem consome: `FeatureSource` em
+`app/services/feature_service.py`, e `PropensitySource` em `app/services/propensity_service.py`,
+que o estende com o agregado de que só a propensão precisa. O gateway os satisfaz por forma, sem
+herdar nada, e **o serviço não importa o gateway**: quem escolhe a implementação concreta é
+`get_feature_store_gateway` (`app/api/dependencies.py`), o provider único das rotas de negócio. Ele
+devolve o gateway concreto, e cada rota o anota com o protocolo que consome: `FeatureSource` na de
+features, `PropensitySource` na de propensão. Essa anotação é declaração, não verificação — o
+`Depends` é metadado, e o type checker toma o protocolo por verdade. Quem confronta o gateway com os
+dois protocolos são as duas atribuições no topo do mesmo arquivo, e é ali que o `mypy` confere a
+conformidade. É isso que deixa a regra testável com um duplo em memória, sem rede.
 
 O cliente HTTP é um só para o processo inteiro, criado no `lifespan` de `app/main.py` e guardado em
 `app.state.http_client`: abrir um por requisição pagaria handshake a cada inferência. O teto de
