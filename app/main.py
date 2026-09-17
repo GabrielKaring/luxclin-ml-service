@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 
-from app.api.routes import features, health, metrics
+from app.api.routes import features, health, metrics, propensity
 from app.core.config import get_settings
 from app.core.errors import ErrorHandlingMiddleware
 from app.core.logging import configure_logging
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(metrics.router)
     app.include_router(features.router)
+    app.include_router(propensity.router)
     return app
 
 

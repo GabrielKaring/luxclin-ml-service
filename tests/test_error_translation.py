@@ -57,6 +57,11 @@ def test_timeout_traduz_para_504_mesmo_herdando_de_indisponivel() -> None:
             status.HTTP_502_BAD_GATEWAY,
             "Feature store indisponível.",
         ),
+        (
+            AggregateIdentityMismatchError("agregado de propensão sem correspondência"),
+            status.HTTP_502_BAD_GATEWAY,
+            "Feature store devolveu agregado que não corresponde ao pedido.",
+        ),
     ],
 )
 def test_traduz_erro_de_dominio_no_status_e_detail_do_contrato(
@@ -82,7 +87,6 @@ def test_erro_traduzido_preserva_a_causa_original_para_o_log() -> None:
     "erro",
     [
         FeatureStoreError("base genérica"),
-        AggregateIdentityMismatchError("agregado de propensão sem correspondência"),
         RuntimeError("erro qualquer, fora do mapa"),
     ],
 )

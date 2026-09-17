@@ -82,12 +82,14 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
+| `GET /api/ml/propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band` e `low_confidence` |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
-do serviço, não de dado de clínica. A rota de features é de negócio e depende das duas coisas, tenant
-e credencial de serviço, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+do serviço, não de dado de clínica. As de features e de propensão são de negócio e dependem das duas
+coisas, tenant e credencial de serviço, como manda
+[02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
 
-A rota aceita `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
+As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
 snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
 que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
 parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
@@ -100,7 +102,9 @@ Cliente sem registro na feature store responde `404`, identificador fora de form
 fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
 espera responde `504`. Também responde `502` o snapshot que **não corresponde ao pedido**: o serviço
 confere a clínica e o cliente declarados pela fonte contra os que foram pedidos, e recusa em vez de
-servir o vetor de outra pessoa rotulado com o identificador pedido. O mapa inteiro está no
+servir o vetor de outra pessoa rotulado com o identificador pedido. Na propensão a mesma conferência
+vale para o agregado, que é recusado quando vem de outra clínica, de outra faixa, de outra
+`feature_version` ou de uma `feature_date` posterior à do snapshot. O mapa inteiro está no
 [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
 `ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
 vez de imputar número sobre a média da população.

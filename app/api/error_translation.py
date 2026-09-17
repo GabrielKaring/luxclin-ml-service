@@ -14,6 +14,7 @@ from app.services.feature_service import (
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
+from app.services.propensity_service import AggregateIdentityMismatchError
 
 DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     FutureFeatureDateError: (
@@ -35,6 +36,10 @@ DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     SnapshotIdentityMismatchError: (
         status.HTTP_502_BAD_GATEWAY,
         "Feature store devolveu dado que não corresponde ao pedido.",
+    ),
+    AggregateIdentityMismatchError: (
+        status.HTTP_502_BAD_GATEWAY,
+        "Feature store devolveu agregado que não corresponde ao pedido.",
     ),
     FeatureStoreTimeoutError: (
         status.HTTP_504_GATEWAY_TIMEOUT,

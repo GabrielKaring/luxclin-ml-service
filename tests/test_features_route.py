@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app.api.routes.features import get_feature_source
+from app.api.dependencies import get_feature_store_gateway
 from app.core.config import Settings, get_settings
 from app.gateways.feature_store import (
     ClientNotFoundError,
@@ -78,7 +78,7 @@ def client_autenticado() -> Iterator[TestClient]:
 
 
 def sobrescreve_fonte(source: FakeFeatureSource) -> None:
-    fastapi_app.dependency_overrides[get_feature_source] = lambda: source
+    fastapi_app.dependency_overrides[get_feature_store_gateway] = lambda: source
 
 
 def test_devolve_200_com_feature_date_e_feature_version(
@@ -238,11 +238,13 @@ def test_tenant_id_recebido_no_header_e_o_que_chega_ao_gateway(
     assert FakeFeatureSource.chamadas == [("clinica-especifica-42", CLIENT_ID)]
 
 
-def test_get_feature_source_devolve_gateway_ligado_ao_cliente_do_lifespan() -> None:
+def test_get_feature_store_gateway_devolve_gateway_ligado_ao_cliente_do_lifespan() -> None:
     with TestClient(fastapi_app) as client:
         request = Request({"type": "http", "app": client.app, "headers": []})
 
-        source = asyncio.run(get_feature_source(request, Settings(service_token=SERVICE_TOKEN)))
+        source = asyncio.run(
+            get_feature_store_gateway(request, Settings(service_token=SERVICE_TOKEN))
+        )
 
     assert isinstance(source, HttpFeatureStoreGateway)
     assert source._client is fastapi_app.state.http_client
@@ -255,7 +257,7 @@ def http_client_do_lifespan_restaurado() -> Iterator[None]:
         pass
 
 
-def test_get_feature_source_levanta_runtime_error_sem_http_client_no_lifespan(
+def test_get_feature_store_gateway_levanta_runtime_error_sem_http_client_no_lifespan(
     http_client_do_lifespan_restaurado: None,
 ) -> None:
     with TestClient(fastapi_app, raise_server_exceptions=False) as client:

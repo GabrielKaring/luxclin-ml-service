@@ -1,14 +1,13 @@
 from datetime import date
 from typing import Annotated, Any
 
-import httpx
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, status
 
+from app.api.dependencies import get_feature_store_gateway
 from app.api.error_translation import translate_domain_errors
 from app.core.config import Settings, get_settings
 from app.core.security import require_service_token
 from app.core.tenancy import require_tenant_id
-from app.gateways.feature_store import HttpFeatureStoreGateway
 from app.models.features import FeatureVector
 from app.services.feature_service import FeatureSource, get_feature_vector
 
@@ -17,19 +16,6 @@ router = APIRouter(
     tags=["features"],
     dependencies=[Depends(require_service_token)],
 )
-
-
-async def get_feature_source(
-    request: Request,
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> FeatureSource:
-    """Entrega a fonte de features já ligada ao cliente HTTP da aplicação."""
-    client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
-    if client is None:
-        raise RuntimeError(
-            "Cliente HTTP ausente em app.state: a aplicação subiu sem o lifespan de app.main."
-        )
-    return HttpFeatureStoreGateway(settings, client=client)
 
 
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -58,7 +44,7 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 async def read_features(
     client_id: str,
     tenant_id: Annotated[str, Depends(require_tenant_id)],
-    source: Annotated[FeatureSource, Depends(get_feature_source)],
+    source: Annotated[FeatureSource, Depends(get_feature_store_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],
     feature_date: Annotated[
         date | None,
