@@ -45,10 +45,6 @@ class ClientNotFoundError(FeatureStoreError):
     """A fonte não conhece esse cliente nesta clínica."""
 
 
-class AgeBandNotFoundError(FeatureStoreError):
-    """A fonte não tem agregado dessa faixa etária nesta clínica."""
-
-
 class InvalidIdentifierError(FeatureStoreError):
     """Um valor recebido do pedido não tem a forma esperada."""
 
@@ -73,14 +69,16 @@ class HttpFeatureStoreGateway:
         return self._to_model(response, FeatureSnapshot)
 
     async def fetch_age_band_propensity(
-        self, *, tenant_id: str, age_band: str, feature_date: date | None
-    ) -> AgeBandPropensitySnapshot:
+        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot | None:
         _require_identifier(tenant_id, "tenant_id")
-        _require_age_band(age_band)
-        params = self._params(feature_date) | {"age_band": age_band}
+        params = self._params(feature_date)
+        if age_band is not None:
+            _require_age_band(age_band)
+            params |= {"age_band": age_band}
         response = await self._request(self._propensity_url(), self._headers(tenant_id), params)
         if response.status_code == httpx.codes.NOT_FOUND:
-            raise AgeBandNotFoundError("Faixa etária sem agregado nesta clínica.")
+            return None
         return self._to_model(response, AgeBandPropensitySnapshot)
 
     async def _request(

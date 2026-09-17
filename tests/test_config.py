@@ -178,14 +178,25 @@ def test_rejeita_faixa_aberta_que_nao_seja_a_ultima(
         Settings(_env_file=None)
 
 
-@pytest.mark.parametrize("valor_invalido", ["151+", "999+"])
-def test_rejeita_faixa_etaria_alem_do_limite_de_idade_do_modelo(
+@pytest.mark.parametrize("valor_invalido", ["101+", "999+"])
+def test_rejeita_faixa_etaria_alem_do_limite_configuravel(
     monkeypatch: pytest.MonkeyPatch, valor_invalido: str
 ) -> None:
     monkeypatch.setenv("ML_AGE_BANDS", valor_invalido)
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_aceita_faixa_etaria_exatamente_no_limite_configuravel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ML_AGE_BANDS", "0-99,100+")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.age_bands[-1].min_age == 100
+    assert settings.age_bands[-1].max_age is None
 
 
 def test_variavel_de_ambiente_para_faixas_etarias_reproduz_o_default_declarado(

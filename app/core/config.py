@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     feature_store_token: str = ""
     # Sem padrão de propósito: token com valor default vira token em produção.
     service_token: str = ""
+    propensity_min_sample: int = Field(default=30, gt=0)
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

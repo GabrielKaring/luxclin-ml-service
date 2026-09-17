@@ -3,6 +3,9 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
+MAX_CONFIGURABLE_AGE = 100
+MAX_PLAUSIBLE_AGE = 120
+
 AGE_PATTERN = r"(0|[1-9]\d{0,2})"
 CLOSED_BAND_PATTERN = rf"{AGE_PATTERN}-{AGE_PATTERN}"
 OPEN_BAND_PATTERN = rf"{AGE_PATTERN}\+"
@@ -13,8 +16,8 @@ class AgeBand(BaseModel):
     """Uma faixa etária configurada, com o rótulo que a consulta e a resposta usam."""
 
     label: str = Field(min_length=1, max_length=16)
-    min_age: int = Field(ge=0, le=150)
-    max_age: int | None = Field(default=None, ge=0, le=150)
+    min_age: int = Field(ge=0, le=MAX_CONFIGURABLE_AGE)
+    max_age: int | None = Field(default=None, ge=0, le=MAX_CONFIGURABLE_AGE)
 
     @model_validator(mode="after")
     def _reject_inverted_bounds(self) -> Self:
@@ -65,10 +68,10 @@ class ProcedureShare(BaseModel):
 
 
 class AgeBandPropensitySnapshot(BaseModel):
-    """O que a fonte devolve para uma faixa etária de uma clínica numa data de corte."""
+    """O que a fonte devolve para uma clínica numa data de corte, com ou sem recorte etário."""
 
     tenant_id: str
-    age_band: str
+    age_band: str | None
     feature_date: date
     feature_version: str
     sample_size: int = Field(ge=0)

@@ -8,7 +8,6 @@ import pytest
 
 from app.core.config import Settings, parse_age_bands
 from app.gateways.feature_store import (
-    AgeBandNotFoundError,
     ClientNotFoundError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
@@ -68,7 +67,7 @@ def buscar_propensao_por_faixa(
     tenant_id: str,
     age_band: str,
     feature_date: date | None = None,
-) -> AgeBandPropensitySnapshot:
+) -> AgeBandPropensitySnapshot | None:
     return asyncio.run(
         gateway.fetch_age_band_propensity(
             tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
@@ -360,11 +359,12 @@ def test_fetch_age_band_propensity_sem_feature_date_nao_envia_query_de_data() ->
     assert dict(requisicoes[0].url.params) == {"age_band": "18-24"}
 
 
-def test_resposta_404_em_propensao_por_faixa_vira_age_band_not_found() -> None:
+def test_resposta_404_em_propensao_por_faixa_devolve_none_sem_levantar_erro() -> None:
     gateway, _ = gateway_com_transporte(resposta_json(404, {"detail": "not found"}))
 
-    with pytest.raises(AgeBandNotFoundError):
-        buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+    resultado = buscar_propensao_por_faixa(gateway, "tenant-1", "18-24")
+
+    assert resultado is None
 
 
 def test_resposta_404_em_fetch_snapshot_continua_client_not_found_apos_o_refactor() -> None:
