@@ -8,6 +8,7 @@ from app.models.features import FeatureSnapshot
 from app.models.propensity import (
     MAX_PLAUSIBLE_AGE,
     AgeBand,
+    AgeBandPropensity,
     AgeBandPropensitySnapshot,
     PatientPropensity,
     ProcedurePropensity,
@@ -28,6 +29,14 @@ AGE_FEATURE = "age_years"
 
 class AggregateIdentityMismatchError(RuntimeError):
     """A fonte devolveu agregado de outra clínica, de outra faixa ou de outra versão."""
+
+
+class UnknownAgeBandError(RuntimeError):
+    """A faixa pedida não está entre as configuradas em `ML_AGE_BANDS`."""
+
+
+class AgeBandAggregateNotFoundError(RuntimeError):
+    """A clínica não tem agregado para a faixa pedida."""
 
 
 class PropensitySource(FeatureSource, Protocol):
@@ -59,7 +68,7 @@ async def get_patient_propensity(
     )
     if aggregate is not None:
         _require_compatible_axes(snapshot, aggregate)
-    _log_identity(snapshot)
+    _log_identity(snapshot.feature_version, snapshot.feature_date)
     return PatientPropensity(
         client_id=snapshot.client_id,
         feature_date=snapshot.feature_date,
@@ -70,6 +79,41 @@ async def get_patient_propensity(
         low_confidence=served_band is None,
         recommendations=rank_procedures(aggregate.procedures) if aggregate is not None else [],
     )
+
+
+async def get_age_band_propensity(
+    source: PropensitySource,
+    settings: Settings,
+    tenant_id: str,
+    age_band: str,
+    feature_date: date | None = None,
+) -> AgeBandPropensity:
+    """Ranqueia os procedimentos de uma faixa etária na clínica, sem recorte por paciente."""
+    reject_future_date(feature_date)
+    band = _configured_band(age_band, settings.age_bands)
+    aggregate = await _fetch(
+        source, tenant_id=tenant_id, age_band=band.label, feature_date=feature_date
+    )
+    if aggregate is None:
+        raise AgeBandAggregateNotFoundError("A clínica não tem agregado para a faixa pedida.")
+    require_honored_date(aggregate.feature_date, feature_date)
+    _log_identity(aggregate.feature_version, aggregate.feature_date)
+    return AgeBandPropensity(
+        age_band=band.label,
+        feature_date=aggregate.feature_date,
+        feature_version=aggregate.feature_version,
+        model_version=MODEL_VERSION,
+        low_confidence=aggregate.sample_size < settings.propensity_min_sample,
+        recommendations=rank_procedures(aggregate.procedures),
+    )
+
+
+def _configured_band(age_band: str, bands: list[AgeBand]) -> AgeBand:
+    """Aceita só rótulo configurado: faixa livre viraria consulta que a fonte nunca conheceu."""
+    match = next((band for band in bands if band.label == age_band), None)
+    if match is None:
+        raise UnknownAgeBandError("Faixa etária não configurada neste serviço.")
+    return match
 
 
 def rank_procedures(procedures: list[ProcedureShare]) -> list[ProcedurePropensity]:
@@ -194,11 +238,11 @@ def _reject(diverged: list[str]) -> None:
         )
 
 
-def _log_identity(snapshot: FeatureSnapshot) -> None:
+def _log_identity(feature_version: str, feature_date: date) -> None:
     """Registra os três eixos de identidade do resultado servido."""
     logger.info(
         "Propensão servida: model_version=%s feature_version=%s feature_date=%s.",
         MODEL_VERSION,
-        snapshot.feature_version,
-        snapshot.feature_date.isoformat(),
+        feature_version,
+        feature_date.isoformat(),
     )
