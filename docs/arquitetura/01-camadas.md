@@ -64,15 +64,17 @@ serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vive
 três: `FutureFeatureDateError` e `FeatureDateNotHonoredError`, quando o corte temporal pedido é
 impossível ou não foi honrado, e `SnapshotIdentityMismatchError`, quando o snapshot recebido é de
 outra clínica ou de outra pessoa. As duas origens saem pela mesma porta: quem as traduz em status
-HTTP é a rota (`app/api/routes/features.py`), pelo mapa do ADR
-[`0011`](../adr/0011-erro-de-dominio-para-status-http.md). `HTTPException` dentro do serviço
-amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só aparece na
-borda: `app/core/tenancy.py`, `app/core/security.py` e a rota de features.
+HTTP é `app/api/error_translation.py`, que guarda o mapa do ADR
+[`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o gerenciador de
+contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é compartilhado: uma
+lista de tradução por rota são duas listas para manter em sincronia. `HTTPException` dentro do
+serviço amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só
+aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e `app/api/error_translation.py`.
 
 Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
 qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o
 lugar de traduzir regra em status — é o lugar onde cai o que ninguém previu, inclusive a
-`FeatureStoreError` base, que de propósito não tem `except` na rota.
+`FeatureStoreError` base, que de propósito ficou fora do `DOMAIN_ERROR_STATUS`.
 
 Isso vale em dobro para código de modelo: uma função que decide uma predição e também sabe montar
 uma resposta 422 é uma função que nenhum notebook, nenhum job e nenhum teste unitário conseguem

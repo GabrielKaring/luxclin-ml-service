@@ -119,10 +119,10 @@ do serviço, e carrega as **duas** guardas, não uma: `require_tenant_id` para s
 router, então roda antes do tenant: quem não se identifica não descobre nada sobre a existência de
 clínica nenhuma.
 
-O que a rota devolve ao chamador em caso de erro é texto fixo, escrito na própria rota: nenhuma
-mensagem de exceção, corpo de resposta da fonte ou valor de feature vira `detail` de
-`HTTPException`. O mapa de erro para status está no
-[ADR 0011](../adr/0011-erro-de-dominio-para-status-http.md).
+O que a rota devolve ao chamador em caso de erro é texto fixo, escrito no
+`DOMAIN_ERROR_STATUS` de `app/api/error_translation.py`: nenhuma mensagem de exceção, corpo de
+resposta da fonte ou valor de feature vira `detail` de `HTTPException`. O mapa de erro para status
+está no [ADR 0011](../adr/0011-erro-de-dominio-para-status-http.md).
 
 ### O critério que o ADR 0009 deixou em aberto
 
