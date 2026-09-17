@@ -14,7 +14,11 @@ from app.services.feature_service import (
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
-from app.services.propensity_service import AggregateIdentityMismatchError
+from app.services.propensity_service import (
+    AgeBandAggregateNotFoundError,
+    AggregateIdentityMismatchError,
+    UnknownAgeBandError,
+)
 
 DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     FutureFeatureDateError: (
@@ -24,6 +28,14 @@ DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     InvalidIdentifierError: (
         status.HTTP_400_BAD_REQUEST,
         "Identificador inválido na requisição.",
+    ),
+    UnknownAgeBandError: (
+        status.HTTP_400_BAD_REQUEST,
+        "Faixa etária não configurada neste serviço.",
+    ),
+    AgeBandAggregateNotFoundError: (
+        status.HTTP_404_NOT_FOUND,
+        "Clínica sem agregado para essa faixa etária.",
     ),
     ClientNotFoundError: (
         status.HTTP_404_NOT_FOUND,

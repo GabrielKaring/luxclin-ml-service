@@ -265,6 +265,19 @@ def test_amostra_da_faixa_so_e_servida_quando_alcanca_o_minimo_configurado(
     assert resultado.low_confidence == (faixa_servida is None)
 
 
+def test_faixa_casada_sem_agregado_proprio_recai_no_geral_da_clinica() -> None:
+    fonte = FonteFalsa(
+        snapshot_com(age_years=30.0),
+        agregados={None: agregado_com(age_band=None, sample_size=1000)},
+    )
+
+    resultado = obter_propensao(fonte, Settings())
+
+    assert resultado.age_band is None
+    assert resultado.low_confidence is True
+    assert resultado.recommendations != []
+
+
 def test_clinica_sem_agregado_nenhum_devolve_recomendacao_vazia_com_baixa_confianca(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

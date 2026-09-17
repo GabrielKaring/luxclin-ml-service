@@ -83,11 +83,28 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 | `GET /api/ml/propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band` e `low_confidence` |
+| `GET /api/ml/propensity/age-band/{age_band}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
 do serviço, não de dado de clínica. As de features e de propensão são de negócio e dependem das duas
 coisas, tenant e credencial de serviço, como manda
 [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+Nas duas rotas de propensão, `low_confidence` falso promete sempre a mesma coisa: o ranking servido é
+do recorte etário pedido **e** tem pelo menos `ML_PROPENSITY_MIN_SAMPLE` casos por trás. O que muda é
+o que o verdadeiro significa.
+
+Na do paciente ele diz que o ranking **não** é da faixa dele, o que acontece em três situações: a
+idade não casou em faixa nenhuma (ausente, fora do plausível, ou abaixo da primeira faixa), a faixa
+casou mas a fonte não tem agregado dela, ou tem mas com amostra abaixo do mínimo. Nas três a resposta
+recai no agregado geral da clínica e `age_band` vem nulo. Se a clínica não tiver nem o agregado geral,
+a resposta ainda é `200`, com `recommendations` vazio: ausência de base para recomendar não é erro do
+chamador.
+
+Na de faixa etária não há recaída nenhuma — quem pede a faixa recebe a faixa — e o verdadeiro diz só
+que a faixa pedida tem amostra curta. A faixa precisa estar em `ML_AGE_BANDS`: rótulo fora da
+configuração responde `400` sem sequer consultar a fonte, e clínica sem agregado para aquela faixa
+responde `404`, em vez de um ranking vazio sem identidade.
 
 As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
 snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
@@ -142,7 +159,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
 | `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
-| `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para a recomendação sair dela. Abaixo disso a resposta vem do agregado da clínica, com `low_confidence` verdadeiro. |
+| `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para o ranking dela ser considerado sustentado. Abaixo disso, a rota do paciente recai no agregado da clínica e a de faixa etária serve a própria faixa; as duas marcam `low_confidence` verdadeiro. |
 | `ML_AGE_BANDS` | `18-24,25-34,35-44,45-54,55-64,65+` | Faixas etárias da propensão, em ordem crescente e contíguas; só a última pode ser aberta (`65+`) e nenhum limite passa de `100`, acima do qual não há volume que sustente a recomendação. Vale para o serviço inteiro: não há override por clínica. Limite fora disso derruba o serviço no boot. |
 
 ## Fronteiras do serviço

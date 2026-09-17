@@ -8,7 +8,12 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_feature_store_gateway
 from app.core.config import Settings, get_settings
-from app.gateways.feature_store import ClientNotFoundError, HttpFeatureStoreGateway
+from app.gateways.feature_store import (
+    ClientNotFoundError,
+    FeatureStoreTimeoutError,
+    FeatureStoreUnavailableError,
+    HttpFeatureStoreGateway,
+)
 from app.main import app as fastapi_app
 from app.models.features import FeatureSnapshot
 from app.models.propensity import AgeBandPropensitySnapshot, ProcedureShare
@@ -33,11 +38,13 @@ class FakePropensitySource:
         snapshot_error: Exception | None = None,
         band_aggregate: AgeBandPropensitySnapshot | None = None,
         baseline_aggregate: AgeBandPropensitySnapshot | None = None,
+        aggregate_error: Exception | None = None,
     ) -> None:
         self._snapshot = snapshot
         self._snapshot_error = snapshot_error
         self._band_aggregate = band_aggregate
         self._baseline_aggregate = baseline_aggregate
+        self._aggregate_error = aggregate_error
 
     async def fetch_snapshot(
         self, *, tenant_id: str, client_id: str, feature_date: date | None = None
@@ -52,6 +59,8 @@ class FakePropensitySource:
         self, *, tenant_id: str, age_band: str | None, feature_date: date | None = None
     ) -> AgeBandPropensitySnapshot | None:
         FakePropensitySource.chamadas_agregado.append((tenant_id, age_band))
+        if self._aggregate_error is not None:
+            raise self._aggregate_error
         return self._baseline_aggregate if age_band is None else self._band_aggregate
 
 
@@ -254,6 +263,202 @@ def test_tenant_id_recebido_no_header_e_o_que_chega_ao_duplo(
     assert resposta.status_code == 200
     assert FakePropensitySource.chamadas_snapshot == [(tenant, CLIENT_ID)]
     assert FakePropensitySource.chamadas_agregado == [(tenant, None)]
+
+
+AGE_BAND = "25-34"
+
+
+def test_faixa_etaria_devolve_200_com_os_tres_eixos_de_identidade_e_ranking(
+    client_autenticado: TestClient,
+) -> None:
+    aggregate = AgeBandPropensitySnapshot(
+        tenant_id="clinica-1",
+        age_band=AGE_BAND,
+        feature_date=FEATURE_DATE,
+        feature_version="v1",
+        sample_size=100,
+        procedures=[
+            ProcedureShare(procedure_id="p-baixo", procedure_name="A", share=0.2),
+            ProcedureShare(procedure_id="p-alto", procedure_name="B", share=0.9),
+        ],
+    )
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=aggregate))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["age_band"] == AGE_BAND
+    assert corpo["model_version"] == MODEL_VERSION
+    assert corpo["feature_version"] == "v1"
+    assert corpo["feature_date"] == "2026-09-01"
+    assert corpo["low_confidence"] is False
+    assert [item["procedure_id"] for item in corpo["recommendations"]] == ["p-alto", "p-baixo"]
+
+
+def test_rejeita_requisicao_de_faixa_etaria_sem_tenant(client_autenticado: TestClient) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido()))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}", headers=AUTH_HEADER
+    )
+
+    assert resposta.status_code == 400
+    assert FakePropensitySource.chamadas_agregado == []
+
+
+def test_rejeita_requisicao_de_faixa_etaria_sem_credencial_de_servico(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido()))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}", headers=TENANT_HEADER
+    )
+
+    assert resposta.status_code == 401
+    assert FakePropensitySource.chamadas_agregado == []
+
+
+def test_rejeita_requisicao_de_faixa_etaria_com_credencial_invalida(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido()))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}",
+        headers={**TENANT_HEADER, "Authorization": "Bearer token-errado"},
+    )
+
+    assert resposta.status_code == 401
+    assert FakePropensitySource.chamadas_agregado == []
+
+
+def test_tenant_id_da_faixa_etaria_recebido_no_header_e_o_que_chega_ao_duplo(
+    client_autenticado: TestClient,
+) -> None:
+    tenant = "clinica-especifica-42"
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido(tenant_id=tenant)))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}",
+        headers={"X-Tenant-Id": tenant, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 200
+    assert FakePropensitySource.chamadas_agregado == [(tenant, AGE_BAND)]
+
+
+def test_faixa_etaria_fora_de_ml_age_bands_responde_400_sem_chamar_a_fonte(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido()))
+
+    resposta = client_autenticado.get(
+        "/api/ml/propensity/age-band/30-39", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 400
+    assert resposta.json()["detail"] == "Faixa etária não configurada neste serviço."
+    assert FakePropensitySource.chamadas_agregado == []
+
+
+@pytest.mark.parametrize("faixa_aberta_na_url", ["65+", "65%2B"])
+def test_faixa_aberta_na_url_crua_ou_percent_encoded_e_aceita(
+    client_autenticado: TestClient, faixa_aberta_na_url: str
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido(age_band="65+")))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{faixa_aberta_na_url}",
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json()["age_band"] == "65+"
+
+
+def test_faixa_etaria_sem_agregado_na_clinica_responde_404(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=None))
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 404
+    assert resposta.json()["detail"] == "Clínica sem agregado para essa faixa etária."
+
+
+def test_faixa_etaria_feature_date_no_futuro_responde_400_sem_chamar_a_fonte(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(band_aggregate=agregado_valido()))
+    amanha = date.today() + timedelta(days=1)
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}",
+        params={"feature_date": amanha.isoformat()},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 400
+    assert FakePropensitySource.chamadas_agregado == []
+
+
+@pytest.mark.parametrize(
+    ("fonte", "status_esperado"),
+    [
+        (
+            FakePropensitySource(band_aggregate=agregado_valido(feature_date=FEATURE_DATE)),
+            502,
+        ),
+        (
+            FakePropensitySource(band_aggregate=agregado_valido(tenant_id="outra-clinica")),
+            502,
+        ),
+        (
+            FakePropensitySource(band_aggregate=agregado_valido(age_band="35-44")),
+            502,
+        ),
+        (
+            FakePropensitySource(aggregate_error=FeatureStoreTimeoutError("sem resposta")),
+            504,
+        ),
+        (
+            FakePropensitySource(aggregate_error=FeatureStoreUnavailableError("fora do ar")),
+            502,
+        ),
+    ],
+)
+def test_erros_da_fonte_na_rota_de_faixa_etaria_traduzem_no_status_do_contrato(
+    client_autenticado: TestClient, fonte: FakePropensitySource, status_esperado: int
+) -> None:
+    sobrescreve_fonte(fonte)
+
+    resposta = client_autenticado.get(
+        f"/api/ml/propensity/age-band/{AGE_BAND}",
+        params={"feature_date": "2026-07-01"},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == status_esperado
+
+
+def test_rota_de_faixa_etaria_sem_a_faixa_cai_na_rota_do_paciente(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakePropensitySource(snapshot_error=ClientNotFoundError("sem registro")))
+
+    resposta = client_autenticado.get(
+        "/api/ml/propensity/age-band", headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 404
+    assert FakePropensitySource.chamadas_snapshot == [("clinica-1", "age-band")]
 
 
 @runtime_checkable

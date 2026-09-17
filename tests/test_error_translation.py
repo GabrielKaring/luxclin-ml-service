@@ -14,7 +14,11 @@ from app.services.feature_service import (
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
-from app.services.propensity_service import AggregateIdentityMismatchError
+from app.services.propensity_service import (
+    AgeBandAggregateNotFoundError,
+    AggregateIdentityMismatchError,
+    UnknownAgeBandError,
+)
 
 
 def test_timeout_traduz_para_504_mesmo_herdando_de_indisponivel() -> None:
@@ -61,6 +65,16 @@ def test_timeout_traduz_para_504_mesmo_herdando_de_indisponivel() -> None:
             AggregateIdentityMismatchError("agregado de propensão sem correspondência"),
             status.HTTP_502_BAD_GATEWAY,
             "Feature store devolveu agregado que não corresponde ao pedido.",
+        ),
+        (
+            UnknownAgeBandError("faixa fora de ML_AGE_BANDS"),
+            status.HTTP_400_BAD_REQUEST,
+            "Faixa etária não configurada neste serviço.",
+        ),
+        (
+            AgeBandAggregateNotFoundError("clínica sem agregado da faixa"),
+            status.HTTP_404_NOT_FOUND,
+            "Clínica sem agregado para essa faixa etária.",
         ),
     ],
 )
