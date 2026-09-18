@@ -80,12 +80,14 @@ reconstruível; o piso é explícito, configurável e auditável; e a separaçã
 e o de divulgação deixa as duas regras alteráveis sem que uma arraste a outra.
 
 **Negativas:** clínica pequena ou faixa rara recebe a resposta sem recomendação nenhuma, que é
-justamente onde o profissional mais gostaria de uma sugestão. Na rota do paciente ele não distingue
-"não há base" de "há base, mas é pequena demais para divulgar", porque as duas saem como `200` com
-lista vazia; na de faixa a diferença é visível, porque agregado ausente responde `404`. A própria
-lista vazia é um sinal: ela publica que a célula tem menos de
-`ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` casos, o que é informação sobre a clínica, não sobre uma
-paciente, e por isso foi aceita.
+justamente onde o profissional mais gostaria de uma sugestão. Na rota do paciente, com o default em
+que `ML_PROPENSITY_MIN_SAMPLE` é maior que o piso de divulgação, ele não distingue "não há base" de
+"há base, mas é pequena demais para divulgar", porque as duas saem como `200` com lista vazia — e
+pelo item 1 os dois pisos são independentes, então na configuração inversa a faixa é servida, com
+`age_band` preenchido e `low_confidence` falso, e aí os dois casos se distinguem. Na de faixa a
+diferença é sempre visível, porque agregado ausente responde `404`. A própria lista vazia é um
+sinal: ela publica que a célula tem menos de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` casos, o que é
+informação sobre a clínica, não sobre uma paciente, e por isso foi aceita.
 
 **Limitações conhecidas, não resolvidas aqui.** Duas, e as duas são sobre a célula que passa do
 piso — abaixo dele não sai nada, e nenhum dos dois ataques tem por onde começar.

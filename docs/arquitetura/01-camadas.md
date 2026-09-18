@@ -60,16 +60,20 @@ O motivo é testabilidade, e é verificável: `build_health_status` recebe um `S
 
 As exceções de domínio nascem em duas camadas. No gateway vivem as da fonte: `ClientNotFoundError`,
 `InvalidIdentifierError`, `FeatureStoreUnavailableError` e `FeatureStoreTimeoutError`; a camada de
-serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vivem as da regra, hoje
-três: `FutureFeatureDateError` e `FeatureDateNotHonoredError`, quando o corte temporal pedido é
-impossível ou não foi honrado, e `SnapshotIdentityMismatchError`, quando o snapshot recebido é de
-outra clínica ou de outra pessoa. As duas origens saem pela mesma porta: quem as traduz em status
-HTTP é `app/api/error_translation.py`, que guarda o mapa do ADR
-[`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o gerenciador de
-contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é compartilhado: uma
-lista de tradução por rota são duas listas para manter em sincronia. `HTTPException` dentro do
-serviço amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só
-aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e `app/api/error_translation.py`.
+serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vivem as da regra que
+qualquer consumidor do vetor compartilha, hoje três: `FutureFeatureDateError` e
+`FeatureDateNotHonoredError`, quando o corte temporal pedido é impossível ou não foi honrado, e
+`SnapshotIdentityMismatchError`, quando o snapshot recebido é de outra clínica ou de outra pessoa.
+As da propensão vivem em `app/services/propensity_service.py`, também três:
+`AggregateIdentityMismatchError`, `UnknownAgeBandError` e `AgeBandAggregateNotFoundError`. A tabela
+do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) tem as seis. As duas origens saem
+pela mesma porta: quem as traduz em status HTTP é `app/api/error_translation.py`, que guarda o mapa
+do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o
+gerenciador de contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é
+compartilhado: uma lista de tradução por rota são duas listas para manter em sincronia.
+`HTTPException` dentro do serviço amarraria a regra ao transporte e desfaria o que esta seção
+garante, e por isso ele só aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e
+`app/api/error_translation.py`.
 
 Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
 qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o
