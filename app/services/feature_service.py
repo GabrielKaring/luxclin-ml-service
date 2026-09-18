@@ -68,25 +68,30 @@ def reject_future_date(feature_date: date | None) -> None:
 
 def require_matching_identity(snapshot: FeatureSnapshot, *, tenant_id: str, client_id: str) -> None:
     """Confere que o snapshot recebido é da clínica e da pessoa que foram pedidas."""
-    mismatched_fields = [
-        field
-        for field, requested, received in (
-            ("tenant_id", tenant_id, snapshot.tenant_id),
-            ("client_id", client_id, snapshot.client_id),
-        )
-        if requested != received
-    ]
-    if mismatched_fields:
-        logger.warning(
-            "A fonte devolveu snapshot que não corresponde ao pedido: %s.",
-            ", ".join(mismatched_fields),
-        )
-        raise SnapshotIdentityMismatchError(
-            "A fonte devolveu snapshot que não corresponde ao pedido."
-        )
+    _reject_if_diverged(
+        [
+            field
+            for field, requested, received in (
+                ("tenant_id", tenant_id, snapshot.tenant_id),
+                ("client_id", client_id, snapshot.client_id),
+            )
+            if requested != received
+        ]
+    )
 
 
 def require_honored_date(received: date, requested: date | None) -> None:
     """Confere que a data recebida da fonte respeita o corte pedido."""
     if requested is not None and received > requested:
         raise FeatureDateNotHonoredError("A fonte não respeitou a data de corte pedida.")
+
+
+def _reject_if_diverged(diverged: list[str]) -> None:
+    """Recusa nomeando o campo que divergiu, sem escrever o valor que veio da fonte."""
+    if diverged:
+        logger.warning(
+            "A fonte devolveu snapshot que não corresponde ao pedido: %s.", ", ".join(diverged)
+        )
+        raise SnapshotIdentityMismatchError(
+            "A fonte devolveu snapshot que não corresponde ao pedido."
+        )

@@ -271,7 +271,7 @@ def _require_matching_aggregate(
     aggregate: AgeBandPropensitySnapshot, *, tenant_id: str, age_band: str | None
 ) -> None:
     """Confere que o agregado recebido é da clínica e do recorte que foram pedidos."""
-    _reject(
+    _reject_if_diverged(
         [
             field
             for field, requested, received in (
@@ -297,10 +297,10 @@ def _require_compatible_axes(
         diverged.append("feature_version")
     if aggregate.feature_date > snapshot.feature_date:
         diverged.append("feature_date")
-    _reject(diverged)
+    _reject_if_diverged(diverged)
 
 
-def _reject(diverged: list[str]) -> None:
+def _reject_if_diverged(diverged: list[str]) -> None:
     """Recusa nomeando o eixo que divergiu, sem escrever o valor que veio da fonte."""
     if diverged:
         logger.warning(

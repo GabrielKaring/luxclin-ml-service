@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Trezentos e cinquenta e sete casos em `tests/`, rodando com `pytest`:
+Trezentos e cinquenta e oito casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -109,7 +109,8 @@ Trezentos e cinquenta e sete casos em `tests/`, rodando com `pytest`:
   `client_id`. Cobre também as duas guardas novas: idade abaixo de `ML_PROPENSITY_MIN_AGE` — a
   negativa inclusive — barrando **sem consultar agregado**, e `rank_procedures` devolvendo lista
   vazia na amostra logo abaixo de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` e ranqueando na amostra
-  exatamente no piso.
+  exatamente no piso. O log da recusa de agregado tem teste próprio, que exige o nome do eixo
+  divergente na mensagem e proíbe ali o valor pedido e o recebido.
 
 - `tests/test_age_band_propensity_service.py` cobre o ranking de uma faixa sem recorte de paciente: o
   rótulo fora de `ML_AGE_BANDS` recusado, o `low_confidence` pela comparação

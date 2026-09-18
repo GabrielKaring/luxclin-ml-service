@@ -20,6 +20,7 @@ from app.services.propensity_service import (
     get_patient_propensity,
     rank_procedures,
 )
+from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 TENANT = "tenant-1"
 CLIENT = "cliente-1"
@@ -418,6 +419,24 @@ def test_baseline_devolvido_com_age_band_preenchido_em_vez_de_nulo_e_recusado() 
 
     with pytest.raises(AggregateIdentityMismatchError):
         obter_propensao(fonte, Settings())
+
+
+def test_log_da_recusa_do_agregado_nomeia_o_eixo_divergente_sem_expor_os_valores(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.propensity_service")
+    fonte = FonteFalsa(
+        snapshot_com(age_years=30.0, tenant_id="tenant-abc"),
+        agregados={"25-34": agregado_com(age_band="25-34", tenant_id="outra-clinica")},
+    )
+
+    with pytest.raises(AggregateIdentityMismatchError):
+        obter_propensao(fonte, Settings(), tenant_id="tenant-abc")
+
+    mensagem = str(ultima_linha_json(stream.getvalue())["message"])
+    assert "tenant_id" in mensagem
+    assert "outra-clinica" not in mensagem
+    assert "tenant-abc" not in mensagem
 
 
 def test_busca_do_agregado_usa_o_tenant_id_pedido_nunca_outro() -> None:
