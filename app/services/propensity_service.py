@@ -65,15 +65,21 @@ async def get_patient_propensity(
     age = _age_of(snapshot)
     below_minimum_age = _is_below_minimum_age(age, settings.propensity_min_age)
     band = _band_containing(age, settings.age_bands)
-    aggregate, served_band = (
-        (None, None)
-        if below_minimum_age
-        else await _aggregate_for(
+    aggregate: AgeBandPropensitySnapshot | None = None
+    served_band: str | None = None
+    if not below_minimum_age:
+        aggregate, served_band = await _aggregate_for(
             source, settings, tenant_id=tenant_id, band=band, feature_date=feature_date
         )
-    )
+    recommendations: list[ProcedurePropensity] = []
     if aggregate is not None:
         _require_compatible_axes(snapshot, aggregate)
+        recommendations = rank_procedures(
+            aggregate.procedures,
+            age_band=served_band,
+            sample_size=aggregate.sample_size,
+            min_disclosure_sample=settings.propensity_min_disclosure_sample,
+        )
     _log_identity(snapshot.feature_version, snapshot.feature_date)
     return PatientPropensity(
         client_id=snapshot.client_id,
@@ -84,16 +90,7 @@ async def get_patient_propensity(
         missing_age=age is None,
         below_minimum_age=below_minimum_age,
         low_confidence=not below_minimum_age and served_band is None,
-        recommendations=(
-            rank_procedures(
-                aggregate.procedures,
-                age_band=served_band,
-                sample_size=aggregate.sample_size,
-                min_disclosure_sample=settings.propensity_min_disclosure_sample,
-            )
-            if aggregate is not None
-            else []
-        ),
+        recommendations=recommendations,
     )
 
 
