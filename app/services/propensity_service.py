@@ -235,9 +235,8 @@ def _age_of(snapshot: FeatureSnapshot) -> float | None:
 def _is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
     """Idade abaixo do mínimo não recebe recomendação, e valor corrompido erra para o lado seguro.
 
-    A RN 03 pede comportamento conservador para menor de idade, e a parte que depende de saber
-    quais procedimentos são restritos a adultos não tem fonte neste serviço. Enquanto não tiver,
-    a guarda é grossa: ninguém abaixo do mínimo recebe lista nenhuma.
+    A parte que depende de saber quais procedimentos são restritos a adultos não tem fonte neste
+    serviço. Enquanto não tiver, a guarda é grossa: ninguém abaixo do mínimo recebe lista nenhuma.
 
     Idade negativa é corrompida e barra, por ser menor que o mínimo. Idade ausente ou `NaN` não
     barra, porque não dá para afirmar que é menor; acima do plausível também não, e as duas caem no

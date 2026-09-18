@@ -98,8 +98,9 @@ Na do paciente ele diz que o ranking **não** é da faixa dele, o que acontece e
 idade não casou em faixa nenhuma (ausente, fora do plausível, abaixo da primeira faixa, ou acima da
 última quando ela for fechada), a faixa casou mas a fonte não tem agregado dela, ou tem mas com
 amostra abaixo do mínimo. Nas três a resposta recai no agregado geral da clínica e `age_band` vem
-nulo. Se a clínica não tiver nem o agregado geral, a resposta ainda é `200`, com `recommendations`
-vazio: ausência de base para recomendar não é erro do chamador.
+nulo; `missing_age` separa a primeira das outras duas, dizendo que a fonte não trouxe idade
+utilizável para este paciente. Se a clínica não tiver nem o agregado geral, a resposta ainda é
+`200`, com `recommendations` vazio: ausência de base para recomendar não é erro do chamador.
 
 Antes de tudo isso vem uma guarda dura: idade abaixo de `ML_PROPENSITY_MIN_AGE` não recebe
 recomendação nenhuma, e a resposta sai com `below_minimum_age` verdadeiro e `recommendations` vazio,

@@ -68,7 +68,7 @@ class Settings(BaseSettings):
 
 
 def parse_age_bands(raw: str) -> list[AgeBand]:
-    """Converte `18-24,25-34,65+` nas faixas correspondentes, preservando a ordem declarada."""
+    """Converte `18-24,25-34,35+` nas faixas correspondentes, preservando a ordem declarada."""
     return [_parse_age_band(label.strip()) for label in raw.split(",") if label.strip()]
 
 
