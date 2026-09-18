@@ -135,9 +135,11 @@ herdar nada, e **o serviço não importa o gateway**: quem escolhe a implementa�
 `get_feature_store_gateway` (`app/api/dependencies.py`), o provider único das rotas de negócio. Ele
 devolve o gateway concreto, e cada rota o anota com o protocolo que consome: `FeatureSource` na de
 features, `PropensitySource` na de propensão. Essa anotação é declaração, não verificação — o
-`Depends` é metadado, e o type checker toma o protocolo por verdade. Quem confronta o gateway com os
-dois protocolos são as duas atribuições no topo do mesmo arquivo, e é ali que o `mypy` confere a
-conformidade. É isso que deixa a regra testável com um duplo em memória, sem rede.
+`Depends` é metadado, e o type checker toma o protocolo por verdade. Quem confronta o gateway com o
+contrato é a atribuição `_SATISFIES_PROPENSITY_SOURCE` no topo do mesmo arquivo, e é ali que o `mypy`
+confere a conformidade. Uma atribuição basta para os dois protocolos, porque `PropensitySource`
+estende `FeatureSource`: provar o mais exigente prova o outro. É isso que deixa a regra
+testável com um duplo em memória, sem rede.
 
 O cliente HTTP é um só para o processo inteiro, criado no `lifespan` de `app/main.py` e guardado em
 `app.state.http_client`: abrir um por requisição pagaria handshake a cada inferência. O teto de

@@ -5,10 +5,8 @@ from fastapi import Depends, Request
 
 from app.core.config import Settings, get_settings
 from app.gateways.feature_store import HttpFeatureStoreGateway
-from app.services.feature_service import FeatureSource
 from app.services.propensity_service import PropensitySource
 
-_SATISFIES_FEATURE_SOURCE: type[FeatureSource] = HttpFeatureStoreGateway
 _SATISFIES_PROPENSITY_SOURCE: type[PropensitySource] = HttpFeatureStoreGateway
 
 
