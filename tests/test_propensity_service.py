@@ -144,11 +144,37 @@ def test_rank_procedures_desempata_share_igual_pelo_procedure_id_de_forma_reprod
         ProcedureShare(procedure_id="proc-b", procedure_name="B", share=0.5),
     ]
 
-    primeira_chamada = [item.procedure_id for item in rank_procedures(empatados)]
-    segunda_chamada = [item.procedure_id for item in rank_procedures(list(reversed(empatados)))]
+    primeira_chamada = [
+        item.procedure_id
+        for item in rank_procedures(
+            empatados, age_band="25-34", sample_size=100, min_disclosure_sample=10
+        )
+    ]
+    segunda_chamada = [
+        item.procedure_id
+        for item in rank_procedures(
+            list(reversed(empatados)),
+            age_band="25-34",
+            sample_size=100,
+            min_disclosure_sample=10,
+        )
+    ]
 
     assert primeira_chamada == ["proc-a", "proc-b", "proc-c"]
     assert segunda_chamada == ["proc-a", "proc-b", "proc-c"]
+
+
+@pytest.mark.parametrize(("sample_size", "divulga"), [(10, True), (9, False)])
+def test_rank_procedures_suprime_a_celula_inteira_abaixo_do_piso_de_divulgacao(
+    sample_size: int, divulga: bool
+) -> None:
+    procedimentos = [ProcedureShare(procedure_id="proc-1", procedure_name="Peeling", share=0.5)]
+
+    resultado = rank_procedures(
+        procedimentos, age_band="25-34", sample_size=sample_size, min_disclosure_sample=10
+    )
+
+    assert bool(resultado) is divulga
 
 
 def test_paciente_sem_feature_de_idade_recebe_baseline_geral_com_aviso(
@@ -163,6 +189,7 @@ def test_paciente_sem_feature_de_idade_recebe_baseline_geral_com_aviso(
         resultado = obter_propensao(fonte, Settings())
 
     assert resultado.missing_age is True
+    assert resultado.below_minimum_age is False
     assert resultado.age_band is None
     assert resultado.low_confidence is True
     assert any("age_years" in registro.getMessage() for registro in caplog.records)
@@ -183,7 +210,7 @@ def test_idade_presente_e_nula_no_snapshot_nao_gera_aviso(
     assert caplog.records == []
 
 
-@pytest.mark.parametrize("idade_invalida", [800.0, -1.0, math.nan, math.inf, 120.1])
+@pytest.mark.parametrize("idade_invalida", [800.0, math.nan, math.inf, 120.1])
 def test_idade_fora_da_faixa_possivel_cai_no_geral_com_aviso_e_sem_expor_o_valor(
     idade_invalida: float, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -197,9 +224,44 @@ def test_idade_fora_da_faixa_possivel_cai_no_geral_com_aviso_e_sem_expor_o_valor
 
     assert resultado.age_band is None
     assert resultado.missing_age is False
+    assert resultado.below_minimum_age is False
     assert resultado.low_confidence is True
     assert len(caplog.records) == 1
     assert str(idade_invalida) not in caplog.records[0].getMessage()
+
+
+def test_idade_negativa_barra_como_abaixo_do_minimo_sem_consultar_agregado() -> None:
+    fonte = FonteFalsa(snapshot_com(age_years=-1.0))
+
+    resultado = obter_propensao(fonte, Settings())
+
+    assert resultado.below_minimum_age is True
+    assert resultado.low_confidence is False
+    assert resultado.age_band is None
+    assert resultado.recommendations == []
+    assert fonte.chamadas_agregado == []
+
+
+def test_idade_abaixo_do_minimo_configurado_barra_sem_consultar_agregado() -> None:
+    fonte = FonteFalsa(snapshot_com(age_years=10.0))
+
+    resultado = obter_propensao(fonte, Settings(propensity_min_age=18))
+
+    assert resultado.below_minimum_age is True
+    assert resultado.low_confidence is False
+    assert resultado.recommendations == []
+    assert fonte.chamadas_agregado == []
+
+
+def test_idade_acima_do_minimo_configurado_nao_barra() -> None:
+    fonte = FonteFalsa(
+        snapshot_com(age_years=18.0),
+        agregados={"18-24": agregado_com(age_band="18-24")},
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_min_age=18))
+
+    assert resultado.below_minimum_age is False
 
 
 def test_idade_no_teto_maximo_plausivel_ainda_casa_com_a_faixa_aberta() -> None:

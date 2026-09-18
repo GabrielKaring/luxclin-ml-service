@@ -122,6 +122,18 @@ def test_low_confidence_e_comparacao_estrita_contra_o_minimo_configurado(
     assert resultado.low_confidence is esperado
 
 
+@pytest.mark.parametrize(("sample_size", "divulga"), [(10, True), (9, False)])
+def test_celula_abaixo_do_piso_de_divulgacao_sai_sem_recomendacao_nenhuma(
+    sample_size: int, divulga: bool
+) -> None:
+    fonte = FonteFalsa({AGE_BAND: agregado_com(sample_size=sample_size)})
+    settings = Settings(propensity_min_disclosure_sample=10)
+
+    resultado = obter_propensao_da_faixa(fonte, settings)
+
+    assert bool(resultado.recommendations) is divulga
+
+
 @pytest.mark.parametrize("rotulo_invalido", ["30-39", "25-34 ", " 25-34", "65+ "])
 def test_rotulo_fora_das_faixas_configuradas_levanta_erro(rotulo_invalido: str) -> None:
     fonte = FonteFalsa({AGE_BAND: agregado_com()})

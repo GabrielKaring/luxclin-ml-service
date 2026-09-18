@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Trezentos e trinta e nove casos em `tests/`, rodando com `pytest`:
+Trezentos e cinquenta e sete casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -99,27 +99,37 @@ Trezentos e trinta e nove casos em `tests/`, rodando com `pytest`:
   invertidos recusada e a de limites iguais aceita, o teto configurável de idade, os três eixos de
   identidade obrigatórios nas duas respostas, as flags de decisão sem default — que evita uma
   resposta sair com `low_confidence` falso por omissão —, o `age_band` nulo aceito na do paciente e
-  recusado na da faixa, e `share` e `propensity_score` fora de `0..1`.
+  recusado na da faixa, `share` e `propensity_score` fora de `0..1`, e a evidência obrigatória em
+  cada recomendação, com `share_percent` e `sample_size` presos aos seus limites.
 
 - `tests/test_propensity_service.py` cobre a propensão do paciente: o casamento da idade na faixa, as
   três situações que fazem a resposta recair no agregado geral da clínica com `age_band` nulo, a
   recomendação vazia com baixa confiança quando não há nem o geral, a recusa de agregado de outra
-  clínica,
-  de outra versão ou posterior ao snapshot, e o log dos três eixos sem idade nem `client_id`.
+  clínica, de outra versão ou posterior ao snapshot, e o log dos três eixos sem idade nem
+  `client_id`. Cobre também as duas guardas novas: idade abaixo de `ML_PROPENSITY_MIN_AGE` — a
+  negativa inclusive — barrando **sem consultar agregado**, e `rank_procedures` devolvendo lista
+  vazia na amostra logo abaixo de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` e ranqueando na amostra
+  exatamente no piso.
 
 - `tests/test_age_band_propensity_service.py` cobre o ranking de uma faixa sem recorte de paciente: o
   rótulo fora de `ML_AGE_BANDS` recusado, o `low_confidence` pela comparação
-  estrita contra `ML_PROPENSITY_MIN_SAMPLE`, e a ausência de recaída no agregado geral — este último
-  com asserção de que a fonte é chamada uma vez só e sempre com a faixa, que é o que separa esta
-  rota da do paciente.
+  estrita contra `ML_PROPENSITY_MIN_SAMPLE`, a célula abaixo do piso de divulgação saindo sem
+  recomendação nenhuma, e a ausência de recaída no agregado geral — este último com asserção de que
+  a fonte é chamada uma vez só e sempre com a faixa, que é o que separa esta rota da do paciente.
 
 - `tests/test_propensity_route.py` cobre as duas rotas de propensão: os três eixos no corpo, as duas
-  guardas em cada uma, o `tenant_id` do header chegando à fonte, o `65+` aceito cru e percent-encoded
-  na URL, o `200` com `recommendations` vazio quando a clínica não tem agregado nenhum, a faixa fora
-  de `ML_AGE_BANDS` respondendo `400` **sem que a fonte seja chamada**, e os mapeamentos novos do ADR
+  guardas em cada uma, o `tenant_id` do header chegando à fonte, o `65+` aceito percent-encoded na
+  query — e o mesmo rótulo sem encoding virando espaço e respondendo `400`, que é o comportamento de
+  query string, não de path —, o `200` com `recommendations` vazio quando a clínica não tem agregado
+  nenhum, a faixa fora de `ML_AGE_BANDS` respondendo `400` **sem que a fonte seja chamada**, e os
+  mapeamentos novos do ADR
   [`0011`](../adr/0011-erro-de-dominio-para-status-http.md). Há um caso que fixa o roteamento: as
   duas rotas dividem o mesmo path base, e `/api/ml/procedure-propensity` sem o `age_band` responde
-  `422`, porque o parâmetro é obrigatório — se alguém tornar a faixa opcional, o caso avisa.
+  `422`, porque o parâmetro é obrigatório — se alguém tornar a faixa opcional, o caso avisa. O piso
+  de divulgação do [ADR 0015](../adr/0015-supressao-de-celula-pequena.md) é exercido nas duas rotas,
+  e no caso suprimido a asserção é sobre o corpo inteiro: `propensity_score` não aparece em lugar
+  nenhum do JSON. A evidência e o `below_minimum_age` entram pelo caso principal de cada rota, com a
+  frase do `summary` conferida na faixa aberta e na recaída ao agregado geral.
 
 - `tests/test_error_translation.py` cobre o mapa de tradução direto, sem subir `TestClient`: cada
   erro no seu status e `detail`, a precedência por MRO que mantém o timeout em `504` mesmo herdando

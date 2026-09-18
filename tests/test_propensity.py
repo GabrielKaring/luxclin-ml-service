@@ -28,8 +28,19 @@ def patient_propensity_payload(**overrides: Any) -> dict[str, Any]:
         "model_version": "v1",
         "age_band": "18-24",
         "missing_age": False,
+        "below_minimum_age": False,
         "low_confidence": False,
         "recommendations": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def evidence_payload(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "share_percent": 50.0,
+        "sample_size": 30,
+        "summary": "50.0% das 30 pacientes de 18-24 anos nesta clínica realizaram Peeling.",
     }
     payload.update(overrides)
     return payload
@@ -86,6 +97,7 @@ def test_procedure_propensity_aceita_score_nos_limites(propensity_score: float) 
             "procedure_id": "proc-1",
             "procedure_name": "Peeling",
             "propensity_score": propensity_score,
+            "evidence": evidence_payload(),
         }
     )
 
@@ -100,6 +112,32 @@ def test_procedure_propensity_recusa_score_fora_dos_limites(propensity_score: fl
                 "procedure_id": "proc-1",
                 "procedure_name": "Peeling",
                 "propensity_score": propensity_score,
+                "evidence": evidence_payload(),
+            }
+        )
+
+
+def test_procedure_propensity_exige_evidencia() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        ProcedurePropensity.model_validate(
+            {"procedure_id": "proc-1", "procedure_name": "Peeling", "propensity_score": 0.5}
+        )
+
+    campos_com_erro = {erro["loc"][0] for erro in excinfo.value.errors()}
+    assert "evidence" in campos_com_erro
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"share_percent": -0.1}, {"share_percent": 100.1}, {"sample_size": -1}]
+)
+def test_propensity_evidence_recusa_valores_fora_dos_limites(overrides: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ProcedurePropensity.model_validate(
+            {
+                "procedure_id": "proc-1",
+                "procedure_name": "Peeling",
+                "propensity_score": 0.5,
+                "evidence": evidence_payload(**overrides),
             }
         )
 
@@ -116,7 +154,9 @@ def test_patient_propensity_exige_os_tres_eixos_de_identidade(campo_ausente: str
     assert campo_ausente in campos_com_erro
 
 
-@pytest.mark.parametrize("campo_ausente", ["missing_age", "low_confidence", "recommendations"])
+@pytest.mark.parametrize(
+    "campo_ausente", ["missing_age", "below_minimum_age", "low_confidence", "recommendations"]
+)
 def test_patient_propensity_nao_tem_default_para_as_flags_de_decisao(campo_ausente: str) -> None:
     payload = patient_propensity_payload()
     del payload[campo_ausente]
