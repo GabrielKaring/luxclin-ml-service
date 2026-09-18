@@ -60,19 +60,25 @@ O motivo é testabilidade, e é verificável: `build_health_status` recebe um `S
 
 As exceções de domínio nascem em duas camadas. No gateway vivem as da fonte: `ClientNotFoundError`,
 `InvalidIdentifierError`, `FeatureStoreUnavailableError` e `FeatureStoreTimeoutError`; a camada de
-serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vivem as da regra, hoje
-três: `FutureFeatureDateError` e `FeatureDateNotHonoredError`, quando o corte temporal pedido é
-impossível ou não foi honrado, e `SnapshotIdentityMismatchError`, quando o snapshot recebido é de
-outra clínica ou de outra pessoa. As duas origens saem pela mesma porta: quem as traduz em status
-HTTP é a rota (`app/api/routes/features.py`), pelo mapa do ADR
-[`0011`](../adr/0011-erro-de-dominio-para-status-http.md). `HTTPException` dentro do serviço
-amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só aparece na
-borda: `app/core/tenancy.py`, `app/core/security.py` e a rota de features.
+serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vivem as da regra que
+qualquer consumidor do vetor compartilha, hoje três: `FutureFeatureDateError` e
+`FeatureDateNotHonoredError`, quando o corte temporal pedido é impossível ou não foi honrado, e
+`SnapshotIdentityMismatchError`, quando o snapshot recebido é de outra clínica ou de outra pessoa.
+As da propensão vivem em `app/services/propensity_service.py`, também três:
+`AggregateIdentityMismatchError`, `UnknownAgeBandError` e `AgeBandAggregateNotFoundError`. A tabela
+do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) tem as seis. As duas origens saem
+pela mesma porta: quem as traduz em status HTTP é `app/api/error_translation.py`, que guarda o mapa
+do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o
+gerenciador de contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é
+compartilhado: uma lista de tradução por rota são duas listas para manter em sincronia.
+`HTTPException` dentro do serviço amarraria a regra ao transporte e desfaria o que esta seção
+garante, e por isso ele só aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e
+`app/api/error_translation.py`.
 
 Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
 qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o
 lugar de traduzir regra em status — é o lugar onde cai o que ninguém previu, inclusive a
-`FeatureStoreError` base, que de propósito não tem `except` na rota.
+`FeatureStoreError` base, que de propósito ficou fora do `DOMAIN_ERROR_STATUS`.
 
 Isso vale em dobro para código de modelo: uma função que decide uma predição e também sabe montar
 uma resposta 422 é uma função que nenhum notebook, nenhum job e nenhum teste unitário conseguem
@@ -117,19 +123,27 @@ separação está no ADR [`0001`](../adr/0001-servico-de-ml-em-repositorio-separ
 ## Gateway, o acesso a dado externo
 
 `app/gateways/` guarda o I/O com a fonte externa, e é o único lugar do repositório que fala com a
-feature store. O `httpx` aparece em mais dois lugares,
-e nenhum deles faz chamada: `app/main.py` cria o cliente no `lifespan`, e `app/api/routes/features.py`
-o entrega ao gateway. Hoje a pasta tem um habitante, `HttpFeatureStoreGateway`
-(`feature_store.py`), que busca o snapshot na feature store, valida a resposta contra
-`FeatureSnapshot` e converte falha de rede em erro de domínio. A data de corte pedida, quando
-existe, sai como query param da chamada; a decisão de recusar data futura não é dele, e sim da
-camada de serviço, que é onde a regra mora.
+feature store. O `httpx` aparece em mais dois lugares, e nenhum deles faz chamada: `app/main.py`
+cria o cliente no `lifespan`, e `app/api/dependencies.py` o entrega ao gateway. Hoje a pasta tem um
+habitante, `HttpFeatureStoreGateway` (`feature_store.py`), que busca na feature store o snapshot de
+um cliente e o agregado de propensão de uma faixa, ou o geral da clínica quando a faixa é omitida,
+valida cada resposta contra o schema dela e
+converte falha de rede em erro de domínio. A data de corte pedida, quando existe, sai como query
+param da chamada; a decisão de recusar data futura não é dele, e sim da camada de serviço, que é
+onde a regra mora.
 
-O contrato é um `typing.Protocol`, `FeatureSource`, e ele mora em `app/services/feature_service.py`,
-junto de quem consome. O gateway o satisfaz por forma, sem herdar nada, e **o serviço não importa o
-gateway**: quem escolhe a implementação concreta é a rota, pelo provider `get_feature_source`, que é
-onde o `mypy` confere a conformidade. É isso que deixa a regra testável com um duplo em memória, sem
-rede.
+O contrato é um `typing.Protocol`, e ele mora junto de quem consome: `FeatureSource` em
+`app/services/feature_service.py`, e `PropensitySource` em `app/services/propensity_service.py`,
+que o estende com o agregado de que só a propensão precisa. O gateway os satisfaz por forma, sem
+herdar nada, e **o serviço não importa o gateway**: quem escolhe a implementação concreta é
+`get_feature_store_gateway` (`app/api/dependencies.py`), o provider único das rotas de negócio. Ele
+devolve o gateway concreto, e cada rota o anota com o protocolo que consome: `FeatureSource` na de
+features, `PropensitySource` na de propensão. Essa anotação é declaração, não verificação — o
+`Depends` é metadado, e o type checker toma o protocolo por verdade. Quem confronta o gateway com o
+contrato é a atribuição `_SATISFIES_PROPENSITY_SOURCE` no topo do mesmo arquivo, e é ali que o `mypy`
+confere a conformidade. Uma atribuição basta para os dois protocolos, porque `PropensitySource`
+estende `FeatureSource`: provar o mais exigente prova o outro. É isso que deixa a regra
+testável com um duplo em memória, sem rede.
 
 O cliente HTTP é um só para o processo inteiro, criado no `lifespan` de `app/main.py` e guardado em
 `app.state.http_client`: abrir um por requisição pagaria handshake a cada inferência. O teto de

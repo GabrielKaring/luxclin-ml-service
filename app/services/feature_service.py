@@ -37,12 +37,12 @@ async def get_feature_vector(
     feature_date: date | None = None,
 ) -> FeatureVector:
     """Monta o vetor vigente de um cliente, ou declara que não há base para ele."""
-    _reject_future_date(feature_date)
+    reject_future_date(feature_date)
     snapshot = await source.fetch_snapshot(
         tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
     )
-    _require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
-    _require_honored_date(snapshot, feature_date)
+    require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
+    require_honored_date(snapshot.feature_date, feature_date)
     has_enough_history = snapshot.history_days >= settings.feature_min_history_days
     log_completeness(
         snapshot.values,
@@ -60,35 +60,38 @@ async def get_feature_vector(
     )
 
 
-def _reject_future_date(feature_date: date | None) -> None:
+def reject_future_date(feature_date: date | None) -> None:
     """Recusa data posterior a hoje, sendo "hoje" o dia do relógio do processo."""
     if feature_date is not None and feature_date > date.today():
         raise FutureFeatureDateError("feature_date não pode ser posterior a hoje.")
 
 
-def _require_matching_identity(
-    snapshot: FeatureSnapshot, *, tenant_id: str, client_id: str
-) -> None:
+def require_matching_identity(snapshot: FeatureSnapshot, *, tenant_id: str, client_id: str) -> None:
     """Confere que o snapshot recebido é da clínica e da pessoa que foram pedidas."""
-    mismatched_fields = [
-        field
-        for field, requested, received in (
-            ("tenant_id", tenant_id, snapshot.tenant_id),
-            ("client_id", client_id, snapshot.client_id),
-        )
-        if requested != received
-    ]
-    if mismatched_fields:
+    _reject_if_diverged(
+        [
+            field
+            for field, requested, received in (
+                ("tenant_id", tenant_id, snapshot.tenant_id),
+                ("client_id", client_id, snapshot.client_id),
+            )
+            if requested != received
+        ]
+    )
+
+
+def require_honored_date(received: date, requested: date | None) -> None:
+    """Confere que a data recebida da fonte respeita o corte pedido."""
+    if requested is not None and received > requested:
+        raise FeatureDateNotHonoredError("A fonte não respeitou a data de corte pedida.")
+
+
+def _reject_if_diverged(diverged: list[str]) -> None:
+    """Recusa nomeando o campo que divergiu, sem escrever o valor que veio da fonte."""
+    if diverged:
         logger.warning(
-            "A fonte devolveu snapshot que não corresponde ao pedido: %s.",
-            ", ".join(mismatched_fields),
+            "A fonte devolveu snapshot que não corresponde ao pedido: %s.", ", ".join(diverged)
         )
         raise SnapshotIdentityMismatchError(
             "A fonte devolveu snapshot que não corresponde ao pedido."
         )
-
-
-def _require_honored_date(snapshot: FeatureSnapshot, feature_date: date | None) -> None:
-    """Confere que o snapshot recebido respeita o corte pedido."""
-    if feature_date is not None and snapshot.feature_date > feature_date:
-        raise FeatureDateNotHonoredError("A fonte não respeitou a data de corte pedida.")

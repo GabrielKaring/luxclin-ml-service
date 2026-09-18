@@ -29,19 +29,24 @@ precisa dela.**
 
 ## Onde ela guarda a porta hoje
 
-A primeira rota de negócio do serviço é `GET /api/ml/features/{client_id}`
-(`app/api/routes/features.py`), e ela depende de `require_tenant_id`. O `tenant_id` validado não
-para na rota: ele desce para `get_feature_vector` (`app/services/feature_service.py`) e chega como
-parâmetro obrigatório ao `fetch_snapshot` do gateway (`app/gateways/feature_store.py`), que o envia
-à feature store no header `X-Tenant-Id`. O identificador do cliente sozinho nunca endereça a
-consulta, e é isso que impede uma clínica de ler o dado de outra.
+As rotas de negócio do serviço são três — `GET /api/ml/features/{client_id}`
+(`app/api/routes/features.py`), `GET /api/ml/procedure-propensity/{client_id}` e
+`GET /api/ml/procedure-propensity?age_band=` (`app/api/routes/propensity.py`) —, e todas dependem de
+`require_tenant_id`. O `tenant_id` validado não para na rota: ele desce para `get_feature_vector`
+(`app/services/feature_service.py`) ou para o serviço de propensão
+(`app/services/propensity_service.py`) e chega como parâmetro obrigatório ao `fetch_snapshot` e ao
+`fetch_age_band_propensity` do gateway (`app/gateways/feature_store.py`), que o envia à feature store
+no header `X-Tenant-Id`. Nem o identificador do cliente nem o rótulo da faixa endereçam a consulta
+sozinhos, e é isso que impede uma clínica de ler o dado de outra.
 
-A ida tem uma contrapartida na volta. A camada de serviço confere o `tenant_id` e o `client_id` que
-a **fonte** declara no snapshot contra os que foram pedidos, e recusa a resposta com `502` se
-divergirem, pelo ADR [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md). É a única
-guarda do serviço que **detecta** dado de uma clínica chegando a outra, em vez de apenas exigir que
-o tenant seja declarado: sem ela, uma fonte que ignore o header, resolva o tenant pelo token ou
-erre um `join` entregaria o vetor de outra clínica rotulado com a pedida, e nada quebraria.
+A ida tem uma contrapartida na volta, hoje em duas guardas irmãs. A camada de serviço confere o
+`tenant_id` e o `client_id` que a **fonte** declara no snapshot contra os que foram pedidos
+(`require_matching_identity`), e confere o `tenant_id` e a faixa que ela declara no agregado de
+propensão (`_require_matching_aggregate`); as duas recusam a resposta com `502` se divergirem, pelo
+ADR [`0014`](../adr/0014-identidade-conferida-na-resposta-da-fonte.md). São as guardas que
+**detectam** dado de uma clínica chegando a outra, em vez de apenas exigir que o tenant seja
+declarado: sem elas, uma fonte que ignore o header, resolva o tenant pelo token ou erre um `join`
+entregaria o dado de outra clínica rotulado com a pedida, e nada quebraria.
 
 As rotas de processo, `/health` (`app/api/routes/health.py`) e `/metrics`
 (`app/api/routes/metrics.py`), legitimamente **não** exigem tenant: ambas falam do processo,

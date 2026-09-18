@@ -121,7 +121,7 @@ def test_client_id_da_resposta_vem_do_snapshot_e_nao_e_copiado_do_parametro(
 ) -> None:
     """A guarda é desligada de propósito: com ela ativa, a divergência é inobservável."""
     monkeypatch.setattr(
-        "app.services.feature_service._require_matching_identity", lambda *args, **kwargs: None
+        "app.services.feature_service.require_matching_identity", lambda *args, **kwargs: None
     )
     snapshot = snapshot_com(120, tenant_id="tenant-1", client_id="cliente-do-snapshot")
     fonte = FonteFalsa(snapshot)

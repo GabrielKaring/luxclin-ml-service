@@ -82,12 +82,50 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
 | `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
+| `GET /api/ml/procedure-propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band`, `low_confidence` e a evidência agregada de cada recomendação |
+| `GET /api/ml/procedure-propensity?age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente, com a mesma evidência agregada por recomendação |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
-do serviço, não de dado de clínica. A rota de features é de negócio e depende das duas coisas, tenant
-e credencial de serviço, como manda [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+do serviço, não de dado de clínica. As de features e de propensão são de negócio e dependem das duas
+coisas, tenant e credencial de serviço, como manda
+[02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
 
-A rota aceita `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
+Nas duas rotas de propensão, `low_confidence` falso promete sempre a mesma coisa: o ranking servido é
+do recorte etário pedido **e** tem pelo menos `ML_PROPENSITY_MIN_SAMPLE` casos por trás. O que muda é
+o que o verdadeiro significa.
+
+Na do paciente ele diz que o ranking **não** é da faixa dele, o que acontece em três situações: a
+idade não casou em faixa nenhuma (ausente, fora do plausível, abaixo da primeira faixa, ou acima da
+última quando ela for fechada), a faixa casou mas a fonte não tem agregado dela, ou tem mas com
+amostra abaixo do mínimo. Nas três a resposta recai no agregado geral da clínica e `age_band` vem
+nulo; `missing_age` separa a primeira das outras duas, dizendo que a fonte não trouxe idade
+utilizável para este paciente. Se a clínica não tiver nem o agregado geral, a resposta ainda é
+`200`, com `recommendations` vazio: ausência de base para recomendar não é erro do chamador.
+
+Antes de tudo isso vem uma guarda dura: idade abaixo de `ML_PROPENSITY_MIN_AGE` não recebe
+recomendação nenhuma, e a resposta sai com `below_minimum_age` verdadeiro e `recommendations` vazio,
+sem sequer consultar agregado. É a parte da RN 03 que não depende de saber quais procedimentos são
+restritos a adultos — esse metadado ainda não tem fonte neste serviço, então a guarda é grossa de
+propósito. Ela depende de a fonte expor `age_years`: paciente sem idade não é barrado por ela e cai
+no agregado geral, como qualquer um sem faixa. Idade que a fonte devolveu acima do plausível também
+não barra — cai no geral —, mas idade negativa barra, por ser menor que o mínimo, o que é o lado
+conservador de errar. Com `below_minimum_age` verdadeiro as outras flags não afirmam nada sobre
+ranking, porque não houve ranking: `low_confidence` vem falso e nenhum agregado chega a ser
+consultado.
+
+Cada recomendação carrega a evidência que a sustenta: o percentual da faixa que realizou aquele
+procedimento, o tamanho da amostra por trás dele e uma frase pronta para a tela. Só agregado, nunca
+dado de outra paciente. Abaixo de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` a célula **não sai de forma
+alguma** — nem evidência, nem `propensity_score` —, porque "100% das 2 pacientes de 65 anos ou mais"
+deixa de ser estatística e vira dado de saúde de gente identificável, e o score sozinho diria o
+mesmo. O porquê está no [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md).
+
+Na de faixa etária não há recaída nenhuma — quem pede a faixa recebe a faixa — e o verdadeiro diz só
+que a faixa pedida tem amostra curta. A faixa precisa estar em `ML_AGE_BANDS`: rótulo fora da
+configuração responde `400` sem sequer consultar a fonte, e clínica sem agregado para aquela faixa
+responde `404`, em vez de um ranking vazio sem identidade.
+
+As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
 snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
 que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
 parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
@@ -100,7 +138,9 @@ Cliente sem registro na feature store responde `404`, identificador fora de form
 fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
 espera responde `504`. Também responde `502` o snapshot que **não corresponde ao pedido**: o serviço
 confere a clínica e o cliente declarados pela fonte contra os que foram pedidos, e recusa em vez de
-servir o vetor de outra pessoa rotulado com o identificador pedido. O mapa inteiro está no
+servir o vetor de outra pessoa rotulado com o identificador pedido. Na propensão a mesma conferência
+vale para o agregado, que é recusado quando vem de outra clínica, de outra faixa, de outra
+`feature_version` ou de uma `feature_date` posterior à do snapshot. O mapa inteiro está no
 [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
 `ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
 vez de imputar número sobre a média da população.
@@ -138,6 +178,10 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
 | `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
+| `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para o ranking dela ser considerado sustentado. Abaixo disso, a rota do paciente recai no agregado da clínica e a de faixa etária serve a própria faixa; as duas marcam `low_confidence` verdadeiro. |
+| `ML_PROPENSITY_MIN_AGE` | `18` | Idade mínima para receber recomendação. Abaixo dela a resposta vem sem nenhuma, com `below_minimum_age` verdadeiro e sem consultar agregado. Acima de `100` derruba o serviço no boot. |
+| `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` | `10` | Amostra mínima para uma célula ser divulgada. Abaixo dela a resposta vem sem recomendação nenhuma, pelo [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md). |
+| `ML_AGE_BANDS` | `18-24,25-34,35-44,45-54,55-64,65+` | Faixas etárias da propensão, em ordem crescente e contíguas; só a última pode ser aberta (`65+`) e nenhum limite passa de `100`, acima do qual não há volume que sustente a recomendação. Vale para o serviço inteiro: não há override por clínica. Limite fora disso derruba o serviço no boot. |
 
 ## Fronteiras do serviço
 

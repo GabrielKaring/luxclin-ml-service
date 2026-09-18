@@ -40,8 +40,11 @@ e recusa o resto antes de qualquer chamada HTTP, o que a rota traduz em `400`. A
 `.` e `..`, que escapariam do `quote` e resolveriam a chamada para a raiz da fonte.
 
 `feature_date` e `feature_version` são dois dos três eixos de identidade do ADR
-[`0005`](../adr/0005-rastreabilidade-de-modelo.md). O terceiro, `model_version`, não aparece em
-nenhum lugar de `app/` ainda, porque não há inferência.
+[`0005`](../adr/0005-rastreabilidade-de-modelo.md). O terceiro, `model_version`, passou a existir com
+a propensão por faixa etária: `app/services/propensity_service.py` declara
+`MODEL_VERSION = "age-band-popularity-0.1.0"`, o baseline de popularidade que serve as duas rotas de
+propensão enquanto não houver modelo treinado. O vetor de features não o carrega, porque ele
+identifica a inferência, não o dado de entrada.
 
 ## A janela mínima de histórico
 

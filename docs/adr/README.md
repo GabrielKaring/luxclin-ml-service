@@ -24,19 +24,26 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0012 | [Data de corte como parâmetro de saída](0012-data-de-corte-como-parametro-de-saida.md) | Pedir snapshot por data antes de a fonte aceitar, e a guarda que torna isso seguro |
 | 0013 | [Contrato do vetor antes do conjunto de features](0013-contrato-do-vetor-antes-do-conjunto-de-features.md) | O que qualquer feature tem de respeitar para entrar no vetor |
 | 0014 | [Identidade conferida na resposta da fonte](0014-identidade-conferida-na-resposta-da-fonte.md) | O snapshot diz de quem é, e é conferido contra o pedido |
+| 0015 | [Supressão de célula pequena na propensão](0015-supressao-de-celula-pequena.md) | Ranking sobre poucos casos identifica paciente, e por isso não é divulgado |
+| 0016 | [Contrato do histórico no vetor de propensão](0016-contrato-do-historico-no-vetor-de-propensao.md) | O que o histórico do paciente tem de respeitar para entrar no vetor |
+| 0017 | [Contrato da restrição clínica por procedimento](0017-contrato-da-restricao-clinica-por-procedimento.md) | Como a contraindicação por idade atravessa, e por que a falha é fechada |
+| 0018 | [Tradução de erro extraída para a borda](0018-traducao-de-erro-extraida-para-a-borda.md) | O mapa do 0011 saiu da rota, e a errata do que isso envelheceu |
 
-Os ADRs 0003 a 0006 e o 0013 decidem sobre código que **ainda não existe**: o serviço não tem
-modelo, nem treino, nem inferência, e não calcula feature nenhuma. Eles valem como contrato para as
-histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 endereça quem escrever
-a materialização, do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa
-existe em `app/gateways/feature_store.py`, consumido pela rota de features.
+Os ADRs 0003 a 0006, o 0013, o 0016 e o 0017 decidem sobre código que **ainda não existe**. Nos
+primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
+ainda não entrega; no 0017, a regra clínica das RN 02 e RN 03, que hoje vive só no Laravel. O 0005
+é o único a cavalo entre as duas listas — os três eixos que ele exige já saem na propensão servida,
+e o resto dele espera o treino. Todos valem como contrato para as histórias de ML que vierem, e é
+contra eles que o review vai cobrar — o 0013, o 0016 e o 0017 endereçam quem estiver do outro lado
+da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
+`app/gateways/feature_store.py`, consumido pela rota de features.
 
-Os ADRs 0007 a 0012 e o 0014 são de outra natureza: decidem sobre código que **já existe**. O
-ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o 0011, o 0012 e o
-0014 da US-ML-001, junto da rota que eles descrevem. Eles registram por que o serviço recusa análise
-estática externa, por que as métricas não são Prometheus, por que o log não mascara texto, como erro
-de domínio — do gateway ou da própria camada de serviço — vira status HTTP, e por que a data de
-corte foi escolhida deste lado antes de a fonte aceitá-la, e por que a identidade declarada pela
-fonte é conferida contra o pedido em vez de copiada dele. Cada um nomeia o que obrigaria a
-revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009 nomeia o ponto em que o risco
-muda de tamanho.
+Os ADRs 0007 a 0012, o 0014, o 0015 e o 0018 são de outra natureza: decidem sobre código que **já
+existe**. O ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o
+0011, o 0012 e o 0014 da US-ML-001, junto da rota que eles descrevem; o 0015 veio da US-ML-006, com
+a supressão que `rank_procedures` aplica. Eles registram por que o serviço recusa análise estática
+externa, por que as métricas não são Prometheus, por que o log não mascara texto, como erro de
+domínio — do gateway ou da própria camada de serviço — vira status HTTP, e por que a data de corte
+foi escolhida deste lado antes de a fonte aceitá-la, e por que a identidade declarada pela fonte é
+conferida contra o pedido em vez de copiada dele. Cada um nomeia o que obrigaria a revisitá-lo: o
+0007 e o 0008 dizem o que os substituiria, e o 0009 nomeia o ponto em que o risco muda de tamanho.

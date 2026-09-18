@@ -20,12 +20,26 @@ class Settings(BaseSettings):
     feature_min_completeness: float = Field(default=0.8, ge=0, le=1)
     feature_store_token: str = ""
     service_token: str = ""
+    propensity_min_sample: int = Field(default=30, gt=0)
+    propensity_min_age: int = Field(default=18, ge=0, le=MAX_CONFIGURABLE_AGE)
+    propensity_min_disclosure_sample: int = Field(default=10, gt=0)
+    age_bands: Annotated[list[AgeBand], NoDecode] = Field(
+        default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
+    )
 ```
 
-Três campos usam `Field` com restrição, e não só tipo: `gt=0` no teto de espera e na janela de
-histórico, `ge=0, le=1` na fração de completude. O tipo sozinho aceitaria
-`ML_FEATURE_STORE_TIMEOUT_SECONDS=0`, que é um `float` legítimo e uma chamada que nunca espera. A
-restrição move o erro para a subida do processo.
+Sete campos usam `Field` com restrição, e não só tipo: `gt=0` no teto de espera, na janela de
+histórico, na amostra mínima da propensão e no piso de divulgação, `ge=0, le=1` na fração de
+completude, `ge=0, le=MAX_CONFIGURABLE_AGE` na idade mínima para recomendar e `min_length=1` nas
+faixas etárias. O tipo sozinho aceitaria `ML_FEATURE_STORE_TIMEOUT_SECONDS=0`, que é um `float`
+legítimo e uma chamada que nunca espera, ou `ML_AGE_BANDS=` vazio, que deixaria a propensão sem faixa
+nenhuma para casar. A restrição move o erro para a subida do processo.
+
+As faixas são o único campo que não chega pronto da variável de ambiente: `ML_AGE_BANDS` vem como uma
+linha de rótulos (`18-24,25-34,35+`) e vira `list[AgeBand]` no validador. O `NoDecode` desliga o
+parse de JSON que o pydantic-settings aplicaria por ser um campo de lista, e um validador de modelo
+recusa faixa com buraco, sobreposição, ou aberta que não seja a última — configuração que deixaria
+idade sem faixa e passaria despercebida até a primeira inferência.
 
 `os.environ` e `os.getenv` não aparecem em nenhum lugar de `app/`, e não devem passar. O motivo é
 prático: com `Settings`, a configuração tem tipo, tem valor padrão declarado e falha na subida do
