@@ -30,8 +30,8 @@ precisa dela.**
 ## Onde ela guarda a porta hoje
 
 As rotas de negócio do serviço são três — `GET /api/ml/features/{client_id}`
-(`app/api/routes/features.py`), `GET /api/ml/propensity/{client_id}` e
-`GET /api/ml/propensity/age-band/{age_band}` (`app/api/routes/propensity.py`) —, e todas dependem de
+(`app/api/routes/features.py`), `GET /api/ml/procedure-propensity/{client_id}` e
+`GET /api/ml/procedure-propensity?age_band=` (`app/api/routes/propensity.py`) —, e todas dependem de
 `require_tenant_id`. O `tenant_id` validado não para na rota: ele desce para `get_feature_vector`
 (`app/services/feature_service.py`) ou para o serviço de propensão
 (`app/services/propensity_service.py`) e chega como parâmetro obrigatório ao `fetch_snapshot` e ao

@@ -117,9 +117,9 @@ Trezentos e trinta e nove casos em `tests/`, rodando com `pytest`:
   guardas em cada uma, o `tenant_id` do header chegando à fonte, o `65+` aceito cru e percent-encoded
   na URL, o `200` com `recommendations` vazio quando a clínica não tem agregado nenhum, a faixa fora
   de `ML_AGE_BANDS` respondendo `400` **sem que a fonte seja chamada**, e os mapeamentos novos do ADR
-  [`0011`](../adr/0011-erro-de-dominio-para-status-http.md). Há um caso que fixa o roteamento:
-  `/api/ml/propensity/age-band` sem a faixa cai na rota do paciente, e ele avisa se alguém reordenar
-  ou reescrever os paths.
+  [`0011`](../adr/0011-erro-de-dominio-para-status-http.md). Há um caso que fixa o roteamento: as
+  duas rotas dividem o mesmo path base, e `/api/ml/procedure-propensity` sem o `age_band` responde
+  `422`, porque o parâmetro é obrigatório — se alguém tornar a faixa opcional, o caso avisa.
 
 - `tests/test_error_translation.py` cobre o mapa de tradução direto, sem subir `TestClient`: cada
   erro no seu status e `detail`, a precedência por MRO que mantém o timeout em `504` mesmo herdando

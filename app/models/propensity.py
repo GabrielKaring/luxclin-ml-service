@@ -27,12 +27,21 @@ class AgeBand(BaseModel):
         return self
 
 
+class PropensityEvidence(BaseModel):
+    """A base agregada de uma recomendação, em percentual e tamanho de amostra."""
+
+    share_percent: float = Field(ge=0.0, le=100.0)
+    sample_size: int = Field(ge=0)
+    summary: str = Field(min_length=1)
+
+
 class ProcedurePropensity(BaseModel):
     """Um procedimento recomendado e o quanto ele é provável para quem está sendo avaliado."""
 
     procedure_id: str
     procedure_name: str
     propensity_score: float = Field(ge=0.0, le=1.0)
+    evidence: PropensityEvidence
 
 
 class PatientPropensity(BaseModel):
@@ -44,6 +53,7 @@ class PatientPropensity(BaseModel):
     model_version: str
     age_band: str | None
     missing_age: bool
+    below_minimum_age: bool
     low_confidence: bool
     recommendations: list[ProcedurePropensity]
 

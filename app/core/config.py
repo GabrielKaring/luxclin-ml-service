@@ -5,7 +5,12 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from app.models.propensity import CLOSED_BAND_PATTERN, OPEN_BAND_PATTERN, AgeBand
+from app.models.propensity import (
+    CLOSED_BAND_PATTERN,
+    MAX_CONFIGURABLE_AGE,
+    OPEN_BAND_PATTERN,
+    AgeBand,
+)
 
 DEFAULT_AGE_BANDS = "18-24,25-34,35-44,45-54,55-64,65+"
 
@@ -33,6 +38,8 @@ class Settings(BaseSettings):
     # Sem padrão de propósito: token com valor default vira token em produção.
     service_token: str = ""
     propensity_min_sample: int = Field(default=30, gt=0)
+    propensity_min_age: int = Field(default=18, ge=0, le=MAX_CONFIGURABLE_AGE)
+    propensity_min_disclosure_sample: int = Field(default=10, gt=0)
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

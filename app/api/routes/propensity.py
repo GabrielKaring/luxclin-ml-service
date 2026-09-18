@@ -54,7 +54,11 @@ AGE_BAND_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = ERROR_RESPONSES | {
 }
 
 
-@router.get("/propensity/{client_id}", response_model=PatientPropensity, responses=ERROR_RESPONSES)
+@router.get(
+    "/procedure-propensity/{client_id}",
+    response_model=PatientPropensity,
+    responses=ERROR_RESPONSES,
+)
 async def read_patient_propensity(
     client_id: str,
     tenant_id: Annotated[str, Depends(require_tenant_id)],
@@ -76,12 +80,12 @@ async def read_patient_propensity(
 
 
 @router.get(
-    "/propensity/age-band/{age_band}",
+    "/procedure-propensity",
     response_model=AgeBandPropensity,
     responses=AGE_BAND_ERROR_RESPONSES,
 )
 async def read_age_band_propensity(
-    age_band: str,
+    age_band: Annotated[str, Query(description="Faixa etária configurada em `ML_AGE_BANDS`.")],
     tenant_id: Annotated[str, Depends(require_tenant_id)],
     source: Annotated[PropensitySource, Depends(get_feature_store_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],

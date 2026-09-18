@@ -13,6 +13,7 @@ from app.models.propensity import (
     PatientPropensity,
     ProcedurePropensity,
     ProcedureShare,
+    PropensityEvidence,
 )
 from app.services.feature_service import (
     FeatureSource,
@@ -62,9 +63,14 @@ async def get_patient_propensity(
     require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
     require_honored_date(snapshot.feature_date, feature_date)
     age = _age_of(snapshot)
+    below_minimum_age = _is_below_minimum_age(age, settings.propensity_min_age)
     band = _band_containing(age, settings.age_bands)
-    aggregate, served_band = await _aggregate_for(
-        source, settings, tenant_id=tenant_id, band=band, feature_date=feature_date
+    aggregate, served_band = (
+        (None, None)
+        if below_minimum_age
+        else await _aggregate_for(
+            source, settings, tenant_id=tenant_id, band=band, feature_date=feature_date
+        )
     )
     if aggregate is not None:
         _require_compatible_axes(snapshot, aggregate)
@@ -76,8 +82,18 @@ async def get_patient_propensity(
         model_version=MODEL_VERSION,
         age_band=served_band,
         missing_age=age is None,
-        low_confidence=served_band is None,
-        recommendations=rank_procedures(aggregate.procedures) if aggregate is not None else [],
+        below_minimum_age=below_minimum_age,
+        low_confidence=not below_minimum_age and served_band is None,
+        recommendations=(
+            rank_procedures(
+                aggregate.procedures,
+                age_band=served_band,
+                sample_size=aggregate.sample_size,
+                min_disclosure_sample=settings.propensity_min_disclosure_sample,
+            )
+            if aggregate is not None
+            else []
+        ),
     )
 
 
@@ -104,7 +120,12 @@ async def get_age_band_propensity(
         feature_version=aggregate.feature_version,
         model_version=MODEL_VERSION,
         low_confidence=aggregate.sample_size < settings.propensity_min_sample,
-        recommendations=rank_procedures(aggregate.procedures),
+        recommendations=rank_procedures(
+            aggregate.procedures,
+            age_band=band.label,
+            sample_size=aggregate.sample_size,
+            min_disclosure_sample=settings.propensity_min_disclosure_sample,
+        ),
     )
 
 
@@ -116,17 +137,55 @@ def _configured_band(age_band: str, bands: list[AgeBand]) -> AgeBand:
     return match
 
 
-def rank_procedures(procedures: list[ProcedureShare]) -> list[ProcedurePropensity]:
-    """Ordena por propensão, desempatando pelo identificador para o resultado ser reproduzível."""
+def rank_procedures(
+    procedures: list[ProcedureShare],
+    *,
+    age_band: str | None,
+    sample_size: int,
+    min_disclosure_sample: int,
+) -> list[ProcedurePropensity]:
+    """Ordena por propensão, desempatando pelo identificador para o resultado ser reproduzível.
+
+    Célula abaixo do piso de divulgação não sai de forma alguma. Suprimir só a evidência não
+    bastaria: o `propensity_score` é o mesmo `share`, e de `k/n` em ponto flutuante se recupera o
+    `n` por fração contínua, então o número reconstruído diria o que a frase omitida dizia.
+    """
+    if sample_size < min_disclosure_sample:
+        return []
     ordered = sorted(procedures, key=lambda item: (-item.share, item.procedure_id))
     return [
         ProcedurePropensity(
             procedure_id=item.procedure_id,
             procedure_name=item.procedure_name,
             propensity_score=item.share,
+            evidence=_evidence_for(item, age_band=age_band, sample_size=sample_size),
         )
         for item in ordered
     ]
+
+
+def _evidence_for(
+    procedure: ProcedureShare, *, age_band: str | None, sample_size: int
+) -> PropensityEvidence:
+    """Explica a recomendação só com o agregado: percentual, recorte e tamanho da amostra."""
+    share_percent = round(procedure.share * 100, 1)
+    return PropensityEvidence(
+        share_percent=share_percent,
+        sample_size=sample_size,
+        summary=(
+            f"{share_percent:.1f}% das {sample_size} pacientes "
+            f"{_cohort_phrase(age_band)} nesta clínica realizaram {procedure.procedure_name}."
+        ),
+    )
+
+
+def _cohort_phrase(age_band: str | None) -> str:
+    """Lê o rótulo em voz de frase: a faixa aberta `65+` não cabe num "de 65+ anos"."""
+    if age_band is None:
+        return "atendidas"
+    if age_band.endswith("+"):
+        return f"de {age_band.removesuffix('+')} anos ou mais"
+    return f"de {age_band} anos"
 
 
 async def _aggregate_for(
@@ -171,6 +230,21 @@ def _age_of(snapshot: FeatureSnapshot) -> float | None:
         )
         return None
     return snapshot.values[AGE_FEATURE]
+
+
+def _is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
+    """Idade abaixo do mínimo não recebe recomendação, e valor corrompido erra para o lado seguro.
+
+    A RN 03 pede comportamento conservador para menor de idade, e a parte que depende de saber
+    quais procedimentos são restritos a adultos não tem fonte neste serviço. Enquanto não tiver,
+    a guarda é grossa: ninguém abaixo do mínimo recebe lista nenhuma.
+
+    Idade negativa é corrompida e barra, por ser menor que o mínimo. Idade ausente ou `NaN` não
+    barra, porque não dá para afirmar que é menor; acima do plausível também não, e as duas caem no
+    agregado geral por não casarem faixa. A assimetria é deliberada: barrar é o erro barato, servir
+    procedimento adulto a uma criança é o caro.
+    """
+    return age is not None and math.isfinite(age) and age < minimum_age
 
 
 def _band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:

@@ -24,6 +24,7 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0012 | [Data de corte como parâmetro de saída](0012-data-de-corte-como-parametro-de-saida.md) | Pedir snapshot por data antes de a fonte aceitar, e a guarda que torna isso seguro |
 | 0013 | [Contrato do vetor antes do conjunto de features](0013-contrato-do-vetor-antes-do-conjunto-de-features.md) | O que qualquer feature tem de respeitar para entrar no vetor |
 | 0014 | [Identidade conferida na resposta da fonte](0014-identidade-conferida-na-resposta-da-fonte.md) | O snapshot diz de quem é, e é conferido contra o pedido |
+| 0015 | [Supressão de célula pequena na propensão](0015-supressao-de-celula-pequena.md) | Ranking sobre poucos casos identifica paciente, e por isso não é divulgado |
 
 Os ADRs 0003 a 0006 e o 0013 decidem sobre código que **ainda não existe**: o serviço não tem
 modelo, nem treino, nem inferência, e não calcula feature nenhuma. Eles valem como contrato para as
