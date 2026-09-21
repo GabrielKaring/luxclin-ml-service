@@ -22,8 +22,8 @@ async def require_service_token(
     authorization: Annotated[str | None, Header()] = None,
 ) -> None:
     """Exige o token de serviço no header `Authorization: Bearer <token>`."""
-    expected = settings.service_token
-    if not expected:
+    accepted = settings.service_token
+    if not accepted:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Autenticação de serviço não configurada.",
@@ -32,9 +32,22 @@ async def require_service_token(
     received = _bearer_value(authorization)
     if received is None:
         raise _invalid_credential("Credencial de serviço ausente.")
-    if not hmac.compare_digest(received.encode("latin-1"), expected.encode("utf-8")):
+    if not _matches_any_token(received, accepted):
         logger.warning("Credencial de serviço inválida.")
         raise _invalid_credential("Credencial de serviço inválida.")
+
+
+def _matches_any_token(received: str, accepted: list[str]) -> bool:
+    """Diz se o token recebido é um dos aceitos.
+
+    Percorre a lista inteira mesmo depois de encontrar o par: parar no acerto faria o tempo
+    de resposta denunciar qual token bateu e quantos foram comparados até ele.
+    """
+    candidate = received.encode("latin-1")
+    matched = False
+    for token in accepted:
+        matched |= hmac.compare_digest(candidate, token.encode("utf-8"))
+    return matched
 
 
 def _bearer_value(authorization: str | None) -> str | None:

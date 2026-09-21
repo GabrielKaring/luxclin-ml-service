@@ -36,7 +36,9 @@ class Settings(BaseSettings):
     feature_min_completeness: float = Field(default=0.8, ge=0, le=1)
     feature_store_token: str = ""
     # Sem padrão de propósito: token com valor default vira token em produção.
-    service_token: str = ""
+    # Aceita mais de um valor para que a troca do segredo seja feita em duas etapas,
+    # com o token novo publicado ao lado do antigo antes de o antigo sair.
+    service_token: Annotated[list[str], NoDecode] = Field(default_factory=list)
     propensity_min_sample: int = Field(default=30, gt=0)
     propensity_min_age: int = Field(default=18, ge=0, le=MAX_CONFIGURABLE_AGE)
     propensity_min_disclosure_sample: int = Field(default=10, gt=0)
@@ -49,6 +51,12 @@ class Settings(BaseSettings):
     def _normalize_level(cls, value: object) -> object:
         """Aceita o nível em qualquer caixa: `info` e `INFO` são o mesmo nível."""
         return value.upper() if isinstance(value, str) else value
+
+    @field_validator("service_token", mode="before")
+    @classmethod
+    def _split_service_tokens(cls, value: object) -> object:
+        """Lê os tokens aceitos da variável, que chega como uma linha separada por vírgula."""
+        return _parse_service_tokens(value) if isinstance(value, str) else value
 
     @field_validator("age_bands", mode="before")
     @classmethod
@@ -65,6 +73,15 @@ class Settings(BaseSettings):
             if current.min_age != previous.max_age + 1:
                 raise ValueError(f"As faixas {previous.label} e {current.label} não são contíguas.")
         return self
+
+
+def _parse_service_tokens(raw: str) -> list[str]:
+    """Separa os tokens aceitos, descartando entrada em branco.
+
+    Uma linha só de vírgulas e espaços não deixa nenhum token utilizável, e o resultado
+    vazio é o mesmo de nunca ter configurado a variável: a rota protegida nega a chamada.
+    """
+    return [token.strip() for token in raw.split(",") if token.strip()]
 
 
 def parse_age_bands(raw: str) -> list[AgeBand]:
