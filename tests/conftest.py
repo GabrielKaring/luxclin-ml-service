@@ -15,13 +15,16 @@ ClienteComToken = Callable[[str], TestClient]
 
 
 @pytest.fixture
-def client_com_service_token() -> Iterator[ClienteComToken]:
-    """Monta um `TestClient` cujas settings têm o `service_token` informado."""
+def client_com_service_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[ClienteComToken]:
+    """Monta um `TestClient` cujas settings leem `service_token` de `ML_SERVICE_TOKEN`.
+
+    Passa pela variável de ambiente real em vez do construtor, para exercitar o mesmo
+    parser que a aplicação usa em produção com o valor recebido tal como o teste o escreveu.
+    """
 
     def _fabrica(service_token: str) -> TestClient:
-        fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
-            service_token=service_token
-        )
+        monkeypatch.setenv("ML_SERVICE_TOKEN", service_token)
+        fastapi_app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None)
         return TestClient(fastapi_app)
 
     yield _fabrica

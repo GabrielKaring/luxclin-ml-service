@@ -106,10 +106,11 @@ linha com o `exception` completo. É por isso que o corpo genérico não atrapal
 não esconde a informação, muda o lugar onde ela vive.
 
 **A credencial de serviço** (`app/core/security.py`) fecha o `/metrics` e o prefixo `/api/ml` para
-quem não apresentar o `ML_SERVICE_TOKEN` em `Authorization: Bearer`. Sem a variável configurada a
-rota responde `503`, e não `200`: esquecer a configuração deixa o endpoint fechado, nunca aberto. O
-`/health` segue sem credencial, porque o `HEALTHCHECK` do container depende dele e ele só devolve
-estado do processo.
+quem não apresentar um dos tokens de `ML_SERVICE_TOKEN` em `Authorization: Bearer`. A recusa é
+logada sem o token recebido, e o acerto não registra qual token da lista autenticou. Sem a variável
+configurada a rota responde `503`, e não `200`: esquecer a configuração deixa o endpoint fechado,
+nunca aberto. O `/health` segue sem credencial, porque o `HEALTHCHECK` do container depende dele e
+ele só devolve estado do processo.
 
 ## As duas guardas da rota de negócio
 
@@ -143,7 +144,8 @@ cumprido em quatro pontos, todos verificáveis no código:
   paciente, e o `__cause__` a levaria inteira para o campo `exception` do log.
 - **Nenhum `detail` deriva de exceção**, que é o parágrafo acima.
 - **O log de completude não nomeia feature nula.** `app/services/feature_completeness.py` registra
-  fração, mínimo, contagens, o histórico em dias que veio do snapshot e a janela mínima aplicada.
+  fração, mínimo, contagens (quantas das cinco features sempre preenchidas vieram com valor), o
+  histórico em dias que veio do snapshot e a janela mínima aplicada.
   Nenhum deles é valor de feature. Nome de feature isolado é esquema, mas
   "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao `client_id` pelo
   `request_id`, e num domínio clínico é dado de saúde inferido sem escrever valor.

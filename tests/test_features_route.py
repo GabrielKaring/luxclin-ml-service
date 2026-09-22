@@ -71,7 +71,7 @@ def limpa_chamadas_do_duplo() -> Iterator[None]:
 
 @pytest.fixture
 def client_autenticado() -> Iterator[TestClient]:
-    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=SERVICE_TOKEN)
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=[SERVICE_TOKEN])
     with TestClient(fastapi_app) as client:
         yield client
     fastapi_app.dependency_overrides.clear()
@@ -198,7 +198,7 @@ def test_rejeita_requisicao_sem_credencial_de_servico(
 
 
 def test_devolve_503_quando_service_token_nao_esta_configurado() -> None:
-    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token="")
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=[])
     sobrescreve_fonte(FakeFeatureSource(snapshot=snapshot_valido()))
 
     with TestClient(fastapi_app) as client:
@@ -243,7 +243,7 @@ def test_get_feature_store_gateway_devolve_gateway_ligado_ao_cliente_do_lifespan
         request = Request({"type": "http", "app": client.app, "headers": []})
 
         source = asyncio.run(
-            get_feature_store_gateway(request, Settings(service_token=SERVICE_TOKEN))
+            get_feature_store_gateway(request, Settings(service_token=[SERVICE_TOKEN]))
         )
 
     assert isinstance(source, HttpFeatureStoreGateway)
@@ -263,7 +263,7 @@ def test_get_feature_store_gateway_levanta_runtime_error_sem_http_client_no_life
     with TestClient(fastapi_app, raise_server_exceptions=False) as client:
         del fastapi_app.state.http_client
         fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
-            service_token=SERVICE_TOKEN
+            service_token=[SERVICE_TOKEN]
         )
 
         resposta = client.get(

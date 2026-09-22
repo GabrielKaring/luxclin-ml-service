@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Trezentos e cinquenta e oito casos em `tests/`, rodando com `pytest`:
+Trezentos e setenta e três casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -25,7 +25,17 @@ Trezentos e cinquenta e oito casos em `tests/`, rodando com `pytest`:
 - `tests/test_security.py` cobre a credencial de serviço: o `503` sem `ML_SERVICE_TOKEN`
   configurado, o `401` para credencial ausente, esquema errado, token errado e prefixo do token
   correto, o `200` com o token certo e com o esquema em caixa baixa, o `WWW-Authenticate` nas
-  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida.
+  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida. Cobre também a
+  comparação que percorre a lista inteira de tokens mesmo quando o primeiro já acertou, contando as
+  chamadas a `hmac.compare_digest`: um `any(...)` no lugar do laço pararia no acerto e deixaria o
+  tempo de resposta contar qual token bateu.
+
+- `tests/test_service_token_rotation.py` cobre a lista de tokens do ADR
+  [`0019`](../adr/0019-lista-de-tokens-para-rotacao-sem-janela.md): o primeiro e o segundo token
+  da lista autenticando, o token fora dela recusado, a lista só com vírgulas e espaços equivalendo
+  a token não configurado, nenhum dos tokens aparecendo no log ou no corpo, e a leitura da variável
+  de ambiente, que preserva a ordem e descarta entrada em branco. O mesmo descarte vale para a
+  lista passada direto ao construtor: só de brancos, ela vira vazia e a rota responde `503`.
 
 - `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no
@@ -74,7 +84,9 @@ Trezentos e cinquenta e oito casos em `tests/`, rodando com `pytest`:
   e não copiado do parâmetro, tem caso próprio, isolado porque com a guarda ativa os dois valores
   são sempre iguais quando dá certo.
 
-- `tests/test_feature_completeness.py` cobre o log de completude: a fração calculada, a severidade
+- `tests/test_feature_completeness.py` cobre o log de completude: a fração calculada sobre as cinco
+  features sempre preenchidas, com a feature ausente contando como não preenchida igual à nula, e
+  as chaves esparsas `procedure_*` que não mexem na fração, poucas ou muitas; a severidade
   que só sobe a aviso com histórico suficiente, o desligamento em `0` e a ausência de nome de
   feature nula na linha. Cobre também a janela de histórico que passou a entrar na linha, nos dois
   ramos e nos dois níveis: com features e com o vetor vazio, em aviso quando o histórico é
@@ -139,8 +151,9 @@ Trezentos e cinquenta e oito casos em `tests/`, rodando com `pytest`:
   que o log do middleware depende.
 
 O `tests/conftest.py` guarda o que os arquivos compartilham: o cliente já com a credencial de
-serviço, a leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos
-loggers do uvicorn.
+serviço, montado pela variável `ML_SERVICE_TOKEN` para passar pelo mesmo parser de produção, a
+leitura da última linha JSON emitida, a fábrica de logger capturado e a restauração dos loggers do
+uvicorn.
 
 Cinco casos carregam mais peso que os outros. **O primeiro** é o mais novo: o que prova que o
 `tenant_id` recebido no header é exatamente o que chega ao `fetch_snapshot`
