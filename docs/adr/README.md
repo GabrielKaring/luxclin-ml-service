@@ -32,7 +32,8 @@ o marca como superado. O histórico da decisão é parte do valor.
 
 Os ADRs 0003 a 0006, o 0013, o 0016 e o 0017 decidem sobre código que **ainda não existe**. Nos
 primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
-ainda não entrega; no 0017, a regra clínica das RN 02 e RN 03, que hoje vive só no Laravel. O 0005
+já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
+no 0017, a regra clínica das RN 02 e RN 03, que hoje vive só no Laravel. O 0005
 é o único a cavalo entre as duas listas — os três eixos que ele exige já saem na propensão servida,
 e o resto dele espera o treino. Todos valem como contrato para as histórias de ML que vierem, e é
 contra eles que o review vai cobrar — o 0013, o 0016 e o 0017 endereçam quem estiver do outro lado

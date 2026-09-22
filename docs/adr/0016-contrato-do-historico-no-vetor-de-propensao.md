@@ -1,6 +1,6 @@
 # ADR 0016 — Contrato do histórico do paciente antes de a fonte materializá-lo
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-09-22 (ver "Emenda: a chave que a fonte grava")
 - **Data:** 2026-09-18
 
 ## Contexto
@@ -133,3 +133,48 @@ feature store materializar histórico em formato incompatível com a regra 2, ca
 é sobre qual lado cede; ou o catálogo de procedimentos crescer a ponto de o vetor por procedimento
 deixar de ser praticável, caso em que a chave passaria a ser por categoria de procedimento e este
 ADR seria substituído.
+
+## Emenda: a chave que a fonte grava
+
+**Data:** 2026-09-22
+
+A materialização saiu do outro lado da fronteira com formato diferente do que a regra 2 fixava, que é
+o caso que "o que obrigaria a revisitar" previa. A LUX-251, no `luxclin-backend`, grava duas chaves
+por procedimento realizado (`app/Support/ProcedureFeatureKey.php` e
+`app/Services/Ml/FeatureMaterializationService.php`). Este serviço cede ao formato gravado, e a regra
+2 passa a valer com estas chaves no lugar de `procedure_history__<procedure_id>`:
+
+| Chave | Valor |
+|---|---|
+| `procedure_<procedure_id>_days_since_last` | Dias entre a última realização concluída do procedimento e a `feature_date` |
+| `procedure_<procedure_id>_count_lifetime` | Quantas vezes a paciente concluiu o procedimento até o fim do dia da `feature_date` |
+
+O que muda e o que não muda em relação ao texto original:
+
+- **O separador deixa de ser `__`.** O prefixo `procedure_` e os dois sufixos são fixos, e nenhum
+  sufixo termina com o outro: a terminação da chave diz qual das duas medidas ela é, e o que sobra
+  entre prefixo e sufixo é o identificador, com ou sem sublinhado dentro dele. É o que
+  `ProcedureFeatureKey::procedureIdFromCount` faz do lado do produtor. O risco que o formato
+  sozinho não afasta é outro: uma feature de nome fixo que comece com `procedure_` e termine num dos
+  sufixos — `procedure_mix_count_lifetime`, por exemplo — se passaria por chave de procedimento. O
+  que separa uma coisa da outra é o `procedure_id` ser UUID, e quem implementar a leitura deve
+  exigir esse formato no trecho do meio, não só o prefixo e o sufixo.
+- **Entra uma segunda medida, a contagem.** A regra 2 dizia que o valor é o número de dias desde a
+  última realização; isso continua sendo o `_days_since_last`. O `_count_lifetime` acrescenta ao
+  resíduo da seção "Limitação conhecida" a frequência, além do conjunto e da data: quantas vezes a
+  paciente fez cada procedimento. A premissa que torna o resíduo aceitável é a mesma, e cai no mesmo
+  dia.
+- **"Nunca fez" passa a ser chave ausente.** A regra 3 dizia que nunca ter feito é `None`; o
+  produtor só escreve as duas chaves para procedimento realizado, e não escreve `None` nenhum. Esta
+  emenda fixa que chave ausente e `None` significam o mesmo, que já é como
+  [`feature_completeness.py`](../../app/services/feature_completeness.py) as conta. O que a regra 3
+  proibia continua proibido: nenhuma das duas formas pode virar número grande.
+- **A regra 4 não muda.** O produtor conta os dias contra a `feature_date` (`daysUntil`, na mesma
+  classe), e zero continua significando "realizado na própria data de corte".
+- **A regra 5 fica com uma metade só.** A metade da `feature_version` perdeu o objeto: as chaves por
+  procedimento existem no produtor desde que o catálogo de features foi criado, ainda na `v1`, e
+  não há versão "antes do histórico" de que distinguir. A metade da `model_version` continua
+  pendente, porque nenhum score deste serviço lê essas chaves ainda; a primeira leitura é a sugestão
+  de próximo passo da US-ML-007, e a `model_version` nova vem com ela.
+
+A regra 1 ficou como decidida: as chaves chegam em `FeatureSnapshot.values`, no snapshot do paciente.

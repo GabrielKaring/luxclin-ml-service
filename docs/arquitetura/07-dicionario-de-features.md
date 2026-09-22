@@ -91,13 +91,41 @@ são sempre numéricas quando a materialização funciona.
 A lista é **cópia manual** do produtor, e esse é o acoplamento que ela carrega. Ela não depende de
 `feature_version`, e nada neste serviço percebe se `alwaysFilled()` mudar do lado Laravel: uma
 feature nova ali fica fora da conta aqui, e uma removida passa a contar como sempre ausente e
-derruba a fração em todo cliente. É também uma exceção ao conjunto aberto descrito acima, como o
-`AGE_FEATURE` de `app/services/propensity_service.py`: renomear uma dessas cinco do lado Laravel
-exige mudança aqui, no mesmo movimento.
+derruba a fração em todo cliente. É também uma exceção ao conjunto aberto descrito acima, como as
+chaves da seção seguinte: renomear uma dessas cinco do lado Laravel exige mudança aqui, no mesmo
+movimento.
 
 A linha **não nomeia** a feature que veio nula, e a omissão é deliberada: nome de feature isolado é
 esquema, mas "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao
 `client_id` pelo `request_id`. O motivo inteiro está em [05-lgpd-e-logs.md](05-lgpd-e-logs.md).
+
+## As chaves que este serviço nomeia
+
+O conjunto aberto tem exceções: chaves cujo nome está escrito no código deste serviço, e que por isso
+quebram em silêncio se mudarem do lado Laravel. Além das cinco de completude, acima, são estas:
+
+| Chave | Quem lê | O que o valor significa |
+|---|---|---|
+| `age_band_years` | `AGE_FEATURE`, em [`propensity_service.py`](../../app/services/propensity_service.py) | O **limite inferior** da faixa etária da paciente na `feature_date` — 0 para menor de idade, 18, 25, 35, 45, 55 ou 65 —, e não a idade em anos |
+
+A propensão casa esse limite com `ML_AGE_BANDS` e o compara com `ML_PROPENSITY_MIN_AGE` como se fosse
+a idade. Os dois efeitos disso estão no [`README.md`](../../README.md): casar é exato enquanto todo
+limite inferior configurado for também limite da fonte, e a idade mínima erra para o lado seguro.
+
+O significado do valor muda com a `feature_version` da fonte, e este serviço não confere qual veio
+antes de ler a idade. Na `v1` do produtor a mesma chave carregava o decênio (`floor(idade/10)*10`);
+lido como limite de faixa, um snapshot `v1` segmentaria errado — uma paciente de 29 anos, com valor
+20, cairia em `18-24` —, sem nunca deixar menor de idade passar, porque o decênio abaixo de 18 é 0
+ou 10. A única conferência de versão que existe é `_require_compatible_axes`, que recusa snapshot e
+agregado de `feature_version` diferentes: um snapshot `v1` com agregado `v2` dá erro em vez de
+segmentar errado. A segmentação errada exige as duas pontas em `v1`, e a guarda de idade mínima
+roda antes dessa conferência. Do lado do produtor há só a instrução de rematerializar o histórico
+`v1`, num comentário de `config/ml.php` no `luxclin-backend`, não um mecanismo.
+
+As chaves esparsas `procedure_<uuid>_days_since_last` e `procedure_<uuid>_count_lifetime` têm o
+formato decidido na emenda do ADR
+[`0016`](../adr/0016-contrato-do-historico-no-vetor-de-propensao.md), mas nenhuma regra deste
+serviço as lê ainda: atravessam o vetor como qualquer outra chave, e só ficam de fora da completude.
 
 ## A tabela que ainda não existe
 
