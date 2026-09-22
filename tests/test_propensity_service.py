@@ -532,7 +532,7 @@ def test_log_da_propensao_servida_nao_expoe_idade_nem_client_id(
 
     texto_dos_logs = "\n".join(registro.getMessage() for registro in caplog.records)
     assert "cliente-super-secreto" not in texto_dos_logs
-    assert "30.0" not in texto_dos_logs
+    assert "25.0" not in texto_dos_logs
 
 
 def test_filtro_clinico_desligado_por_padrao_mantem_procedimento_sem_restricao_declarada() -> None:

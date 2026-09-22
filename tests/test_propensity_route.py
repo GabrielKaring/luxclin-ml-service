@@ -183,6 +183,45 @@ def test_flag_de_filtro_clinico_ligada_remove_da_resposta_procedimento_sem_restr
     assert resposta.json()["recommendations"] == []
 
 
+def test_flag_de_filtro_clinico_ligada_mantem_apenas_procedimento_com_faixa_compativel(
+    client_com_filtro_clinico_ligado: TestClient,
+) -> None:
+    agregado = AgeBandPropensitySnapshot(
+        tenant_id="clinica-1",
+        age_band=AGE_BAND,
+        feature_date=FEATURE_DATE,
+        feature_version="v1",
+        sample_size=30,
+        procedures=[
+            ProcedureShare(
+                procedure_id="proc-compativel",
+                procedure_name="Peeling",
+                share=0.5,
+                min_age=18,
+                max_age=40,
+            ),
+            ProcedureShare(
+                procedure_id="proc-sem-restricao-declarada",
+                procedure_name="Botox",
+                share=0.8,
+                min_age=None,
+            ),
+        ],
+    )
+    sobrescreve_fonte(FakePropensitySource(snapshot=snapshot_valido(), band_aggregate=agregado))
+
+    resposta = client_com_filtro_clinico_ligado.get(
+        PATIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    procedimentos_devolvidos = [item["procedure_id"] for item in corpo["recommendations"]]
+    assert procedimentos_devolvidos == ["proc-compativel"]
+    assert "min_age" not in corpo["recommendations"][0]
+    assert "max_age" not in corpo["recommendations"][0]
+
+
 def test_rejeita_requisicao_sem_tenant(client_autenticado: TestClient) -> None:
     sobrescreve_fonte(FakePropensitySource(snapshot=snapshot_valido()))
 
