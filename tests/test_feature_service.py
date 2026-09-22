@@ -253,7 +253,13 @@ def test_completude_logada_mede_os_valores_do_snapshot_mesmo_com_historico_insuf
         feature_date=date(2026, 9, 1),
         feature_version="v1",
         history_days=10,
-        values={"idade": 30.0, "peso": None},
+        values={
+            "appointments_count_lifetime": 12.0,
+            "appointments_count_365d": 4.0,
+            "completed_appointments_count_lifetime": None,
+            "revenue_365d": None,
+            "distinct_procedures_lifetime": None,
+        },
     )
     fonte = FonteFalsa(snapshot)
     settings = Settings(feature_min_history_days=90)
@@ -261,7 +267,7 @@ def test_completude_logada_mede_os_valores_do_snapshot_mesmo_com_historico_insuf
     buscar_vetor(fonte, settings, "tenant-1", "cliente-1")
 
     registro = caplog.records[-1]
-    assert "0.50" in registro.getMessage()
+    assert "0.40" in registro.getMessage()
 
 
 def test_recusa_feature_date_no_futuro_sem_chamar_a_fonte() -> None:
