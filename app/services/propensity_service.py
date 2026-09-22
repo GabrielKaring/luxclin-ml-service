@@ -74,8 +74,11 @@ async def get_patient_propensity(
     recommendations: list[ProcedurePropensity] = []
     if aggregate is not None:
         _require_compatible_axes(snapshot, aggregate)
+        procedures = aggregate.procedures
+        if settings.propensity_clinical_filter_enabled:
+            procedures = [item for item in procedures if _is_allowed_for(band, item)]
         recommendations = rank_procedures(
-            aggregate.procedures,
+            procedures,
             age_band=served_band,
             sample_size=aggregate.sample_size,
             min_disclosure_sample=settings.propensity_min_disclosure_sample,
@@ -273,6 +276,30 @@ def _band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
             if band.min_age <= years and (band.max_age is None or years <= band.max_age)
         ),
         None,
+    )
+
+
+def _is_allowed_for(band: AgeBand | None, procedure: ProcedureShare) -> bool:
+    """Deixa passar só o procedimento cuja faixa permitida contém a faixa inteira da paciente.
+
+    `min_age` nulo é restrição não declarada, e não declarada não é recomendada a ninguém: só a
+    clínica sabe se o procedimento é livre, e o diz com `min_age` zero. `max_age` nulo com
+    `min_age` preenchido é mínima sem teto.
+
+    A idade conhecida é a faixa, não os anos: exigir a faixa inteira dentro do permitido é o que
+    impede um teto de 60 anos de alcançar uma paciente de 64 lida como 55. Sem faixa, não há idade
+    para conferir, e só passa o procedimento declarado livre para qualquer idade.
+
+    O filtro só remove: o `share` dos que ficam não é recalculado, pela regra 4 do ADR 0017.
+    """
+    if procedure.min_age is None:
+        return False
+    if procedure.min_age == 0 and procedure.max_age is None:
+        return True
+    if band is None or band.min_age < procedure.min_age:
+        return False
+    return procedure.max_age is None or (
+        band.max_age is not None and band.max_age <= procedure.max_age
     )
 
 

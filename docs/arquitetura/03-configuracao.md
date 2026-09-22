@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     propensity_min_sample: int = Field(default=30, gt=0)
     propensity_min_age: int = Field(default=18, ge=0, le=MAX_CONFIGURABLE_AGE)
     propensity_min_disclosure_sample: int = Field(default=10, gt=0)
+    propensity_clinical_filter_enabled: bool = False
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

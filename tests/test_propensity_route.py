@@ -127,6 +127,16 @@ def sobrescreve_fonte(source: FakePropensitySource) -> None:
     fastapi_app.dependency_overrides[get_feature_store_gateway] = lambda: source
 
 
+@pytest.fixture
+def client_com_filtro_clinico_ligado() -> Iterator[TestClient]:
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
+        service_token=[SERVICE_TOKEN], propensity_clinical_filter_enabled=True
+    )
+    with TestClient(fastapi_app) as client:
+        yield client
+    fastapi_app.dependency_overrides.clear()
+
+
 def test_devolve_200_com_os_tres_eixos_de_identidade_faixa_etaria_e_evidencia(
     client_autenticado: TestClient,
 ) -> None:
@@ -156,6 +166,21 @@ def test_devolve_200_com_os_tres_eixos_de_identidade_faixa_etaria_e_evidencia(
             },
         }
     ]
+
+
+def test_flag_de_filtro_clinico_ligada_remove_da_resposta_procedimento_sem_restricao_declarada(
+    client_com_filtro_clinico_ligado: TestClient,
+) -> None:
+    sobrescreve_fonte(
+        FakePropensitySource(snapshot=snapshot_valido(), band_aggregate=agregado_valido())
+    )
+
+    resposta = client_com_filtro_clinico_ligado.get(
+        PATIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json()["recommendations"] == []
 
 
 def test_rejeita_requisicao_sem_tenant(client_autenticado: TestClient) -> None:

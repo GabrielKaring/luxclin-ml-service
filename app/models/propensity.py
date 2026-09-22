@@ -70,11 +70,25 @@ class AgeBandPropensity(BaseModel):
 
 
 class ProcedureShare(BaseModel):
-    """A fração dos pacientes de uma faixa que realizou o procedimento na clínica."""
+    """A fração dos pacientes de uma faixa que realizou o procedimento na clínica.
+
+    `min_age` e `max_age` são as idades em que o procedimento pode ser recomendado, com a semântica
+    do cadastro do Laravel: `min_age` nulo é restrição não declarada, e `max_age` nulo com
+    `min_age` preenchido é mínima sem teto.
+    """
 
     procedure_id: str
     procedure_name: str
     share: float = Field(ge=0.0, le=1.0)
+    min_age: int | None = Field(default=None, ge=0)
+    max_age: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _reject_inverted_bounds(self) -> Self:
+        """Recusa restrição invertida, que não permitiria idade alguma e passaria como boa."""
+        if self.min_age is not None and self.max_age is not None and self.max_age < self.min_age:
+            raise ValueError("max_age não pode ser menor que min_age.")
+        return self
 
 
 class AgeBandPropensitySnapshot(BaseModel):

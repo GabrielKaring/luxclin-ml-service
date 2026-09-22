@@ -244,6 +244,28 @@ def test_procedure_share_recusa_share_fora_dos_limites(share: float) -> None:
         )
 
 
+def test_procedure_share_recusa_limite_maximo_de_idade_menor_que_o_minimo() -> None:
+    with pytest.raises(ValidationError):
+        ProcedureShare.model_validate(
+            {
+                "procedure_id": "proc-1",
+                "procedure_name": "Peeling",
+                "share": 0.5,
+                "min_age": 30,
+                "max_age": 24,
+            }
+        )
+
+
+def test_procedure_share_aceita_min_age_nulo_como_restricao_nao_declarada() -> None:
+    procedimento = ProcedureShare.model_validate(
+        {"procedure_id": "proc-1", "procedure_name": "Peeling", "share": 0.5}
+    )
+
+    assert procedimento.min_age is None
+    assert procedimento.max_age is None
+
+
 @pytest.mark.parametrize(
     "campo_ausente", ["tenant_id", "age_band", "feature_date", "feature_version"]
 )

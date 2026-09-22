@@ -1,6 +1,6 @@
 # ADR 0017 — Contrato do metadado de restrição clínica antes de a fonte expô-lo
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-09-22 (ver "Emenda: o filtro, a variável e a idade por faixa")
 - **Data:** 2026-09-18
 
 ## Contexto
@@ -149,3 +149,40 @@ estar anotado, porque ligar antes esvazia toda lista. É o preço de não recome
 que esta decisão não decide"; a regra clínica passar a ter vigência, que é quando a pergunta do
 quarto eixo deixa de ser hipotética; ou um segundo consumidor das rotas de propensão, que derruba a
 premissa da seção de limitação.
+
+## Emenda: o filtro, a variável e a idade por faixa
+
+**Data:** 2026-09-22
+
+A fonte passou a expor a restrição, e o filtro existe em `_is_allowed_for`
+(`app/services/propensity_service.py`), atrás de `ML_PROPENSITY_CLINICAL_FILTER_ENABLED`.
+
+**A regra 3 fica como estava, e o cadastro já a sustenta.** No `luxclin-backend`, `min_age` e
+`max_age` são colunas anuláveis do procedimento (migration
+`2026_09_21_000001_add_age_restriction_to_procedures_table`), e o contrato do cadastro
+(`InteractsWithProcedureRules`) dá ao nulo o sentido que a regra 3 precisa: `min_age` nulo é
+**restrição não declarada**, e `max_age` nulo com `min_age` preenchido é mínima sem teto. Um
+`CHECK` impede teto sem mínimo. Procedimento livre para qualquer idade se declara com `min_age`
+zero, e é o único que chega a paciente sem faixa. Não declarado não é recomendado a ninguém.
+
+**O rollout binário é a variável.** Ela nasce desligada, e desligada nenhuma rota filtra. Ligá-la
+tem dois pré-requisitos, e os dois vêm deste ADR: o catálogo inteiro com `min_age` declarado, senão
+a regra 3 esvazia as listas; e a escolha sobre a vigência da regra clínica — quarto eixo de
+identidade ou entrada na `feature_version` —, que "o que esta decisão não decide" exige **antes** do
+primeiro filtro em produção. Código existir não é o filtro estar em produção; a variável ligada é.
+
+**A regra 6 ganha a forma da idade.** A idade que chega do snapshot é o limite inferior da faixa
+(`age_band_years`, ver [07](../arquitetura/07-dicionario-de-features.md)), não os anos. Comparar esse
+limite com os dois lados da restrição erraria para o lado perigoso no teto: um procedimento vetado a
+partir dos 60 alcançaria uma paciente de 64, lida como 55. O filtro exige que a faixa configurada da
+paciente caiba **inteira** em `[min_age, max_age]`, o que erra para o lado seguro nas duas pontas: a
+paciente de 58 também perde aquele procedimento. Faixa aberta (`65+`) nunca cabe sob um teto.
+
+Isso supõe que a faixa configurada contém a faixa inteira da fonte em que a paciente está, o que vale
+com as faixas padrão de `ML_AGE_BANDS`. A condição tem duas partes: todo limite inferior configurado
+precisa ser também limite da fonte (0, 18, 25, 35, 45, 55, 65), que é a ressalva que `_age_of` já
+faz; e a última faixa precisa ser aberta. Quebrar qualquer uma quebra o teto: com `55-59,60-64,65+`,
+ou com `55-59` sem `65+`, uma paciente lida como 55 cai em `55-59` e pode ter 64, e um teto de 59
+passaria. Nada valida isso na subida.
+
+As regras 1, 2, 4, 5 e 7 ficam como estavam, e a rota de faixa etária continua sem filtro.

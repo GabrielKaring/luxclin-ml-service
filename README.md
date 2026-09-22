@@ -115,6 +115,16 @@ idade negativa barra, por ser menor que o mínimo, o que é o lado conservador d
 `below_minimum_age` verdadeiro as outras flags não afirmam nada sobre ranking, porque não houve
 ranking: `low_confidence` vem falso e nenhum agregado chega a ser consultado.
 
+Com `ML_PROPENSITY_CLINICAL_FILTER_ENABLED` ligado, a rota do paciente ainda tira do ranking todo
+procedimento cuja faixa de idade permitida (`min_age`/`max_age`, que a fonte manda por procedimento)
+não contém a faixa etária inteira da paciente. A exigência é a faixa inteira porque a idade
+conhecida é a faixa: um procedimento vetado a partir dos 60 sai para toda a faixa `55-64`, inclusive
+para quem tem 58. Procedimento sem `min_age` tem a restrição não declarada e sai para todas; o
+liberado para qualquer idade é o que o cadastro marca com `min_age` zero, o único que chega a
+paciente sem faixa. O filtro só remove, sem recalcular o percentual dos que ficam, e a resposta não
+diz o que foi removido. A rota de faixa etária não filtra, porque serve a coorte e não uma paciente.
+Desligado, o padrão, nenhuma das duas rotas filtra.
+
 Cada recomendação carrega a evidência que a sustenta: o percentual da faixa que realizou aquele
 procedimento, o tamanho da amostra por trás dele e uma frase pronta para a tela. Só agregado, nunca
 dado de outra paciente. Abaixo de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` a célula **não sai de forma
@@ -231,6 +241,7 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para o ranking dela ser considerado sustentado. Abaixo disso, a rota do paciente recai no agregado da clínica e a de faixa etária serve a própria faixa; as duas marcam `low_confidence` verdadeiro. |
 | `ML_PROPENSITY_MIN_AGE` | `18` | Idade mínima para receber recomendação. Abaixo dela a resposta vem sem nenhuma, com `below_minimum_age` verdadeiro e sem consultar agregado. Acima de `100` derruba o serviço no boot. |
 | `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` | `10` | Amostra mínima para uma célula ser divulgada. Abaixo dela a resposta vem sem recomendação nenhuma, pelo [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md). |
+| `ML_PROPENSITY_CLINICAL_FILTER_ENABLED` | `false` | Liga o filtro por restrição de idade de cada procedimento na rota do paciente, pelo [ADR 0017](docs/adr/0017-contrato-da-restricao-clinica-por-procedimento.md). Procedimento sem `min_age` no cadastro sai da lista, então só ligar com o catálogo inteiro declarado e com a vigência da regra clínica decidida, como o ADR exige. |
 | `ML_AGE_BANDS` | `18-24,25-34,35-44,45-54,55-64,65+` | Faixas etárias da propensão, em ordem crescente e contíguas; só a última pode ser aberta (`65+`) e nenhum limite passa de `100`, acima do qual não há volume que sustente a recomendação. Vale para o serviço inteiro: não há override por clínica. Limite fora disso derruba o serviço no boot. |
 
 ## Fronteiras do serviço

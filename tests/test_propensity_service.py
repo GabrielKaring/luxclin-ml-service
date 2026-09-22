@@ -17,6 +17,7 @@ from app.services.feature_service import (
 from app.services.propensity_service import (
     MODEL_VERSION,
     AggregateIdentityMismatchError,
+    get_age_band_propensity,
     get_patient_propensity,
     rank_procedures,
 )
@@ -532,3 +533,174 @@ def test_log_da_propensao_servida_nao_expoe_idade_nem_client_id(
     texto_dos_logs = "\n".join(registro.getMessage() for registro in caplog.records)
     assert "cliente-super-secreto" not in texto_dos_logs
     assert "30.0" not in texto_dos_logs
+
+
+def test_filtro_clinico_desligado_por_padrao_mantem_procedimento_sem_restricao_declarada() -> None:
+    procedimentos = [
+        ProcedureShare(procedure_id="proc-1", procedure_name="Peeling", share=0.5, min_age=None)
+    ]
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=25.0),
+        agregados={"25-34": agregado_com(age_band="25-34", procedures=procedimentos)},
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_clinical_filter_enabled=False))
+
+    assert [item.procedure_id for item in resultado.recommendations] == ["proc-1"]
+
+
+@pytest.mark.parametrize(
+    ("min_age", "max_age", "mantido"),
+    [
+        (None, None, False),
+        (0, None, True),
+        (25, None, True),
+        (26, None, False),
+        (20, 34, True),
+        (20, 33, False),
+    ],
+    ids=[
+        "restricao_nao_declarada_e_removida",
+        "livre_para_qualquer_idade_passa",
+        "no_limite_inferior_da_faixa_passa",
+        "acima_do_limite_inferior_da_faixa_e_removido",
+        "no_limite_superior_da_faixa_passa",
+        "abaixo_do_limite_superior_da_faixa_e_removido",
+    ],
+)
+def test_filtro_clinico_ligado_decide_pela_faixa_inteira_da_paciente_contra_a_restricao(
+    min_age: int | None, max_age: int | None, mantido: bool
+) -> None:
+    procedimento = ProcedureShare(
+        procedure_id="proc-1",
+        procedure_name="Peeling",
+        share=0.5,
+        min_age=min_age,
+        max_age=max_age,
+    )
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=25.0),
+        agregados={"25-34": agregado_com(age_band="25-34", procedures=[procedimento])},
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_clinical_filter_enabled=True))
+
+    assert bool(resultado.recommendations) is mantido
+
+
+@pytest.mark.parametrize(
+    ("min_age", "max_age", "mantido"),
+    [
+        (0, None, True),
+        (0, 50, False),
+        (None, None, False),
+        (20, None, False),
+    ],
+    ids=[
+        "livre_para_qualquer_idade_passa_mesmo_sem_faixa",
+        "livre_com_teto_e_removido_sem_faixa_para_conferir_o_teto",
+        "restricao_nao_declarada_e_removida_sem_faixa",
+        "restricao_com_minimo_e_removida_sem_faixa_para_conferir_o_minimo",
+    ],
+)
+def test_filtro_clinico_ligado_para_paciente_sem_faixa_so_deixa_passar_o_livre_para_qualquer_idade(
+    min_age: int | None, max_age: int | None, mantido: bool
+) -> None:
+    procedimento = ProcedureShare(
+        procedure_id="proc-1",
+        procedure_name="Peeling",
+        share=0.5,
+        min_age=min_age,
+        max_age=max_age,
+    )
+    fonte = FonteFalsa(
+        snapshot_com(omit_age=True),
+        agregados={None: agregado_com(age_band=None, procedures=[procedimento])},
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_clinical_filter_enabled=True))
+
+    assert bool(resultado.recommendations) is mantido
+
+
+@pytest.mark.parametrize(
+    ("max_age", "mantido"),
+    [(None, True), (70, False)],
+    ids=["sem_teto_passa", "com_teto_e_removido_por_faixa_aberta_nao_ter_teto_para_comparar"],
+)
+def test_filtro_clinico_ligado_recusa_teto_configurado_para_a_faixa_etaria_aberta(
+    max_age: int | None, mantido: bool
+) -> None:
+    procedimento = ProcedureShare(
+        procedure_id="proc-1", procedure_name="Peeling", share=0.5, min_age=65, max_age=max_age
+    )
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=65.0),
+        agregados={"65+": agregado_com(age_band="65+", procedures=[procedimento])},
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_clinical_filter_enabled=True))
+
+    assert bool(resultado.recommendations) is mantido
+
+
+def test_filtro_clinico_usa_a_faixa_da_paciente_quando_a_resposta_recai_no_agregado_geral() -> None:
+    permitido = ProcedureShare(
+        procedure_id="proc-permitido", procedure_name="A", share=0.4, min_age=25, max_age=None
+    )
+    proibido = ProcedureShare(
+        procedure_id="proc-proibido", procedure_name="B", share=0.9, min_age=45, max_age=None
+    )
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=25.0),
+        agregados={
+            "25-34": agregado_com(age_band="25-34", sample_size=5),
+            None: agregado_com(age_band=None, sample_size=1000, procedures=[permitido, proibido]),
+        },
+    )
+    settings = Settings(propensity_clinical_filter_enabled=True, propensity_min_sample=30)
+
+    resultado = obter_propensao(fonte, settings)
+
+    assert resultado.age_band is None
+    assert [item.procedure_id for item in resultado.recommendations] == ["proc-permitido"]
+
+
+def test_filtro_clinico_e_apenas_subtrativo_e_nao_altera_score_nem_evidencia_de_quem_fica() -> None:
+    permitido = ProcedureShare(
+        procedure_id="proc-permitido", procedure_name="A", share=0.4, min_age=25, max_age=None
+    )
+    proibido = ProcedureShare(
+        procedure_id="proc-proibido", procedure_name="B", share=0.9, min_age=45, max_age=None
+    )
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=25.0),
+        agregados={
+            "25-34": agregado_com(
+                age_band="25-34", sample_size=42, procedures=[permitido, proibido]
+            )
+        },
+    )
+
+    resultado = obter_propensao(fonte, Settings(propensity_clinical_filter_enabled=True))
+
+    assert len(resultado.recommendations) == 1
+    recomendacao = resultado.recommendations[0]
+    assert recomendacao.propensity_score == 0.4
+    assert recomendacao.evidence.sample_size == 42
+
+
+def test_get_age_band_propensity_nao_aplica_o_filtro_clinico_mesmo_com_a_flag_ligada() -> None:
+    procedimento = ProcedureShare(
+        procedure_id="proc-1", procedure_name="Peeling", share=0.5, min_age=None
+    )
+    fonte = FonteFalsa(
+        agregados={"25-34": agregado_com(age_band="25-34", procedures=[procedimento])}
+    )
+    settings = Settings(propensity_clinical_filter_enabled=True)
+
+    resultado = asyncio.run(
+        get_age_band_propensity(fonte, settings, TENANT, "25-34", feature_date=None)
+    )
+
+    assert [item.procedure_id for item in resultado.recommendations] == ["proc-1"]

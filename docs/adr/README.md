@@ -30,20 +30,21 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0018 | [Tradução de erro extraída para a borda](0018-traducao-de-erro-extraida-para-a-borda.md) | O mapa do 0011 saiu da rota, e a errata do que isso envelheceu |
 | 0019 | [Lista de tokens para rotação sem janela](0019-lista-de-tokens-para-rotacao-sem-janela.md) | Mais de um token de serviço aceito, e o formato do segredo |
 
-Os ADRs 0003 a 0006, o 0013, o 0016 e o 0017 decidem sobre código que **ainda não existe**. Nos
-primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
-já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
-no 0017, a regra clínica das RN 02 e RN 03, que hoje vive só no Laravel. O 0005
-é o único a cavalo entre as duas listas — os três eixos que ele exige já saem na propensão servida,
-e o resto dele espera o treino. Todos valem como contrato para as histórias de ML que vierem, e é
-contra eles que o review vai cobrar — o 0013, o 0016 e o 0017 endereçam quem estiver do outro lado
-da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
+Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
+treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
+nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005 e o
+0017 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na propensão
+servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e ligá-lo espera o
+catálogo declarado e a decisão sobre a vigência da regra clínica. Todos valem como contrato para as
+histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem
+estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
 `app/gateways/feature_store.py`, consumido pela rota de features.
 
 Os ADRs 0007 a 0012, o 0014, o 0015, o 0018 e o 0019 são de outra natureza: decidem sobre código que
 **já existe**. O ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o
 0011, o 0012 e o 0014 da US-ML-001, junto da rota que eles descrevem; o 0015 veio da US-ML-006, com
-a supressão que `rank_procedures` aplica; o 0019 veio da LUX-244, com a lista de tokens que a
+a supressão que `rank_procedures` aplica; o filtro do 0017 veio da US-ML-007, atrás de
+`ML_PROPENSITY_CLINICAL_FILTER_ENABLED`; o 0019 veio da LUX-244, com a lista de tokens que a
 rotação do segredo exige. Eles registram por que o serviço recusa análise estática externa, por que
 as métricas não são Prometheus, por que o log não mascara texto, como erro de domínio — do gateway
 ou da própria camada de serviço — vira status HTTP, por que a data de corte foi escolhida deste lado
