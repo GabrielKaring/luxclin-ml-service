@@ -104,7 +104,7 @@ def test_log_service_token_status_avisa_quando_token_ausente(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="app.core.security"):
-        log_service_token_status(Settings(service_token=""))
+        log_service_token_status(Settings(service_token=[]))
 
     assert "ML_SERVICE_TOKEN" in caplog.text
 
@@ -113,13 +113,13 @@ def test_log_service_token_status_nao_avisa_quando_token_configurado(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="app.core.security"):
-        log_service_token_status(Settings(service_token=TOKEN))
+        log_service_token_status(Settings(service_token=[TOKEN]))
 
     assert caplog.text == ""
 
 
 def test_aceita_token_acentuado_recebido_como_bytes_utf8_decodificados_em_latin1() -> None:
-    settings = Settings(service_token="segredé")  # noqa: S106
+    settings = Settings(service_token=["segredé"])
     authorization = b"Bearer segred\xc3\xa9".decode("latin-1")
 
     asyncio.run(require_service_token(settings=settings, authorization=authorization))

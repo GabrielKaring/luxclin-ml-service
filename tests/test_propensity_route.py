@@ -115,7 +115,7 @@ def limpa_chamadas_do_duplo() -> Iterator[None]:
 
 @pytest.fixture
 def client_autenticado() -> Iterator[TestClient]:
-    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=SERVICE_TOKEN)
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(service_token=[SERVICE_TOKEN])
     with TestClient(fastapi_app) as client:
         yield client
     fastapi_app.dependency_overrides.clear()
