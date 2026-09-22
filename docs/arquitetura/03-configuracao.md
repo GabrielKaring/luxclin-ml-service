@@ -45,7 +45,9 @@ validador de modelo recusa faixa com buraco, sobreposição, ou aberta que não 
 configuração que deixaria idade sem faixa e passaria despercebida até a primeira inferência.
 
 `ML_SERVICE_TOKEN` vira `list[str]`, com a entrada em branco descartada: `" , , "` produz a mesma
-lista vazia de uma variável ausente. A seção dos tokens, abaixo, diz por que ele é lista.
+lista vazia de uma variável ausente. O descarte mora num segundo validador, `mode="after"`, e não
+no que separa a linha, para valer também para a lista passada direto ao construtor. A seção dos
+tokens, abaixo, diz por que ele é lista.
 
 `os.environ` e `os.getenv` não aparecem em nenhum lugar de `app/`, e não devem passar. O motivo é
 prático: com `Settings`, a configuração tem tipo, tem valor padrão declarado e falha na subida do

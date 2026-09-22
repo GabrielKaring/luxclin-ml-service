@@ -56,7 +56,17 @@ class Settings(BaseSettings):
     @classmethod
     def _split_service_tokens(cls, value: object) -> object:
         """Lê os tokens aceitos da variável, que chega como uma linha separada por vírgula."""
-        return _parse_service_tokens(value) if isinstance(value, str) else value
+        return value.split(",") if isinstance(value, str) else value
+
+    @field_validator("service_token", mode="after")
+    @classmethod
+    def _drop_blank_service_tokens(cls, value: list[str]) -> list[str]:
+        """Descarta token em branco, venha a lista da variável ou do construtor.
+
+        Uma lista só de brancos não deixa nenhum token utilizável, e o resultado vazio é o mesmo
+        de nunca ter configurado a variável: a rota protegida nega a chamada.
+        """
+        return [token.strip() for token in value if token.strip()]
 
     @field_validator("age_bands", mode="before")
     @classmethod
@@ -73,15 +83,6 @@ class Settings(BaseSettings):
             if current.min_age != previous.max_age + 1:
                 raise ValueError(f"As faixas {previous.label} e {current.label} não são contíguas.")
         return self
-
-
-def _parse_service_tokens(raw: str) -> list[str]:
-    """Separa os tokens aceitos, descartando entrada em branco.
-
-    Uma linha só de vírgulas e espaços não deixa nenhum token utilizável, e o resultado
-    vazio é o mesmo de nunca ter configurado a variável: a rota protegida nega a chamada.
-    """
-    return [token.strip() for token in raw.split(",") if token.strip()]
 
 
 def parse_age_bands(raw: str) -> list[AgeBand]:

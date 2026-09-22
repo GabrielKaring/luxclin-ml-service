@@ -1,21 +1,16 @@
+import asyncio
 import logging
-from collections.abc import Iterator
 
 import pytest
+from fastapi import HTTPException
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings
+from app.core.security import require_service_token
 from tests.conftest import ClienteComToken
 
 TOKEN_ANTIGO = "token-de-servico-antigo"  # noqa: S105
 TOKEN_NOVO = "token-de-servico-novo"  # noqa: S105
 TOKENS_EM_ROTACAO = f"{TOKEN_ANTIGO},{TOKEN_NOVO}"
-
-
-@pytest.fixture(autouse=True)
-def cache_de_settings_isolado() -> Iterator[None]:
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 def test_aceita_o_primeiro_token_da_lista_em_rotacao(
@@ -105,3 +100,24 @@ def test_variavel_de_ambiente_ausente_resulta_em_lista_vazia(
     settings = Settings(_env_file=None)
 
     assert settings.service_token == []
+
+
+def test_lista_passada_direto_ao_construtor_so_com_brancos_vira_lista_vazia() -> None:
+    settings = Settings(service_token=["", " "])
+
+    assert settings.service_token == []
+
+
+def test_lista_passada_direto_ao_construtor_aplica_strip_e_preserva_ordem() -> None:
+    settings = Settings(service_token=[" a ", "b"])
+
+    assert settings.service_token == ["a", "b"]
+
+
+def test_lista_construida_so_de_brancos_responde_503_na_rota_protegida() -> None:
+    settings = Settings(service_token=["", " "])
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(require_service_token(settings=settings, authorization="Bearer qualquer"))
+
+    assert excinfo.value.status_code == 503

@@ -2,7 +2,7 @@
 
 ## O que a suíte é hoje
 
-Trezentos e sessenta e nove casos em `tests/`, rodando com `pytest`:
+Trezentos e setenta e três casos em `tests/`, rodando com `pytest`:
 
 - `tests/test_health.py` cobre o `/health`: status `200` e o corpo com `status`, `service` e
   `version`.
@@ -25,13 +25,17 @@ Trezentos e sessenta e nove casos em `tests/`, rodando com `pytest`:
 - `tests/test_security.py` cobre a credencial de serviço: o `503` sem `ML_SERVICE_TOKEN`
   configurado, o `401` para credencial ausente, esquema errado, token errado e prefixo do token
   correto, o `200` com o token certo e com o esquema em caixa baixa, o `WWW-Authenticate` nas
-  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida.
+  respostas `401`, o token que não pode aparecer no log e o aviso emitido na subida. Cobre também a
+  comparação que percorre a lista inteira de tokens mesmo quando o primeiro já acertou, contando as
+  chamadas a `hmac.compare_digest`: um `any(...)` no lugar do laço pararia no acerto e deixaria o
+  tempo de resposta contar qual token bateu.
 
 - `tests/test_service_token_rotation.py` cobre a lista de tokens do ADR
   [`0019`](../adr/0019-lista-de-tokens-para-rotacao-sem-janela.md): o primeiro e o segundo token
   da lista autenticando, o token fora dela recusado, a lista só com vírgulas e espaços equivalendo
   a token não configurado, nenhum dos tokens aparecendo no log ou no corpo, e a leitura da variável
-  de ambiente, que preserva a ordem e descarta entrada em branco.
+  de ambiente, que preserva a ordem e descarta entrada em branco. O mesmo descarte vale para a
+  lista passada direto ao construtor: só de brancos, ela vira vazia e a rota responde `503`.
 
 - `tests/test_errors.py` cobre o erro não tratado: o `500` ecoando o `request_id` do cliente, o campo
   `error` presente em `local` e ausente fora dele, a mensagem da exceção que não pode aparecer no

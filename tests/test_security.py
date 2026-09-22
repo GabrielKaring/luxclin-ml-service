@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import logging
 
 import pytest
@@ -123,3 +124,21 @@ def test_aceita_token_acentuado_recebido_como_bytes_utf8_decodificados_em_latin1
     authorization = b"Bearer segred\xc3\xa9".decode("latin-1")
 
     asyncio.run(require_service_token(settings=settings, authorization=authorization))
+
+
+def test_compara_com_todos_os_tokens_mesmo_quando_o_primeiro_ja_acertou(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    comparacoes_feitas = []
+    original_compare_digest = hmac.compare_digest
+
+    def compare_digest_espiao(a: bytes, b: bytes) -> bool:
+        comparacoes_feitas.append((a, b))
+        return original_compare_digest(a, b)
+
+    monkeypatch.setattr(hmac, "compare_digest", compare_digest_espiao)
+    settings = Settings(service_token=["primeiro", "segundo", "terceiro"])
+
+    asyncio.run(require_service_token(settings=settings, authorization="Bearer primeiro"))
+
+    assert len(comparacoes_feitas) == 3
