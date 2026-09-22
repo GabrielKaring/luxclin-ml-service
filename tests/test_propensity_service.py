@@ -59,14 +59,14 @@ class FonteFalsa:
 
 def snapshot_com(
     *,
-    age_years: float | None = 30.0,
+    age_band_years: float | None = 25.0,
     omit_age: bool = False,
     tenant_id: str = TENANT,
     client_id: str = CLIENT,
     feature_date: date = FEATURE_DATE,
     feature_version: str = FEATURE_VERSION,
 ) -> FeatureSnapshot:
-    values = {} if omit_age else {"age_years": age_years}
+    values = {} if omit_age else {"age_band_years": age_band_years}
     return FeatureSnapshot(
         tenant_id=tenant_id,
         client_id=client_id,
@@ -122,7 +122,7 @@ def test_ranking_usa_agregado_da_faixa_etaria_correspondente_a_idade_do_paciente
         ProcedureShare(procedure_id="proc-alto", procedure_name="B", share=0.8),
     ]
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0),
+        snapshot_com(age_band_years=25.0),
         agregados={"25-34": agregado_com(age_band="25-34", procedures=procedimentos)},
     )
 
@@ -193,14 +193,14 @@ def test_paciente_sem_feature_de_idade_recebe_baseline_geral_com_aviso(
     assert resultado.below_minimum_age is False
     assert resultado.age_band is None
     assert resultado.low_confidence is True
-    assert any("age_years" in registro.getMessage() for registro in caplog.records)
+    assert any("age_band_years" in registro.getMessage() for registro in caplog.records)
 
 
 def test_idade_presente_e_nula_no_snapshot_nao_gera_aviso(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=None),
+        snapshot_com(age_band_years=None),
         agregados={None: agregado_com(age_band=None)},
     )
 
@@ -216,7 +216,7 @@ def test_idade_fora_da_faixa_possivel_cai_no_geral_com_aviso_e_sem_expor_o_valor
     idade_invalida: float, caplog: pytest.LogCaptureFixture
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=idade_invalida),
+        snapshot_com(age_band_years=idade_invalida),
         agregados={None: agregado_com(age_band=None)},
     )
 
@@ -232,7 +232,7 @@ def test_idade_fora_da_faixa_possivel_cai_no_geral_com_aviso_e_sem_expor_o_valor
 
 
 def test_idade_negativa_barra_como_abaixo_do_minimo_sem_consultar_agregado() -> None:
-    fonte = FonteFalsa(snapshot_com(age_years=-1.0))
+    fonte = FonteFalsa(snapshot_com(age_band_years=-1.0))
 
     resultado = obter_propensao(fonte, Settings())
 
@@ -243,10 +243,22 @@ def test_idade_negativa_barra_como_abaixo_do_minimo_sem_consultar_agregado() -> 
     assert fonte.chamadas_agregado == []
 
 
-def test_idade_abaixo_do_minimo_configurado_barra_sem_consultar_agregado() -> None:
-    fonte = FonteFalsa(snapshot_com(age_years=10.0))
+def test_faixa_de_menor_de_idade_barra_como_abaixo_do_minimo_sem_consultar_agregado() -> None:
+    fonte = FonteFalsa(snapshot_com(age_band_years=0.0))
 
-    resultado = obter_propensao(fonte, Settings(propensity_min_age=18))
+    resultado = obter_propensao(fonte, Settings())
+
+    assert resultado.below_minimum_age is True
+    assert resultado.low_confidence is False
+    assert resultado.age_band is None
+    assert resultado.recommendations == []
+    assert fonte.chamadas_agregado == []
+
+
+def test_limite_inferior_de_faixa_valido_e_barrado_quando_abaixo_do_minimo_configurado() -> None:
+    fonte = FonteFalsa(snapshot_com(age_band_years=18.0))
+
+    resultado = obter_propensao(fonte, Settings(propensity_min_age=21))
 
     assert resultado.below_minimum_age is True
     assert resultado.low_confidence is False
@@ -256,7 +268,7 @@ def test_idade_abaixo_do_minimo_configurado_barra_sem_consultar_agregado() -> No
 
 def test_idade_acima_do_minimo_configurado_nao_barra() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=18.0),
+        snapshot_com(age_band_years=18.0),
         agregados={"18-24": agregado_com(age_band="18-24")},
     )
 
@@ -265,9 +277,21 @@ def test_idade_acima_do_minimo_configurado_nao_barra() -> None:
     assert resultado.below_minimum_age is False
 
 
+def test_faixa_de_sessenta_e_cinco_anos_casa_com_a_faixa_aberta() -> None:
+    fonte = FonteFalsa(
+        snapshot_com(age_band_years=65.0),
+        agregados={"65+": agregado_com(age_band="65+")},
+    )
+
+    resultado = obter_propensao(fonte, Settings())
+
+    assert resultado.age_band == "65+"
+    assert resultado.low_confidence is False
+
+
 def test_idade_no_teto_maximo_plausivel_ainda_casa_com_a_faixa_aberta() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=120.0),
+        snapshot_com(age_band_years=120.0),
         agregados={"65+": agregado_com(age_band="65+")},
     )
 
@@ -281,7 +305,7 @@ def test_idade_acima_do_teto_configuravel_mas_ainda_plausivel_casa_com_a_faixa_a
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=110.0),
+        snapshot_com(age_band_years=110.0),
         agregados={"65+": agregado_com(age_band="65+")},
     )
 
@@ -293,20 +317,27 @@ def test_idade_acima_do_teto_configuravel_mas_ainda_plausivel_casa_com_a_faixa_a
     assert caplog.records == []
 
 
-def test_idade_abaixo_da_primeira_faixa_configurada_cai_no_geral_em_silencio(
+def test_snapshot_so_com_a_chave_antiga_de_idade_e_tratado_como_idade_ausente(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=10.0),
+        FeatureSnapshot(
+            tenant_id=TENANT,
+            client_id=CLIENT,
+            feature_date=FEATURE_DATE,
+            feature_version=FEATURE_VERSION,
+            history_days=120,
+            values={"age_years": 25.0},
+        ),
         agregados={None: agregado_com(age_band=None)},
     )
 
     with caplog.at_level(logging.WARNING, logger="app.services.propensity_service"):
         resultado = obter_propensao(fonte, Settings())
 
+    assert resultado.missing_age is True
     assert resultado.age_band is None
-    assert resultado.missing_age is False
-    assert caplog.records == []
+    assert any("age_band_years" in registro.getMessage() for registro in caplog.records)
 
 
 @pytest.mark.parametrize(("sample_size", "faixa_servida"), [(5, "25-34"), (4, None)])
@@ -314,7 +345,7 @@ def test_amostra_da_faixa_so_e_servida_quando_alcanca_o_minimo_configurado(
     sample_size: int, faixa_servida: str | None
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0),
+        snapshot_com(age_band_years=25.0),
         agregados={
             "25-34": agregado_com(age_band="25-34", sample_size=sample_size),
             None: agregado_com(age_band=None, sample_size=1000),
@@ -330,7 +361,7 @@ def test_amostra_da_faixa_so_e_servida_quando_alcanca_o_minimo_configurado(
 
 def test_faixa_casada_sem_agregado_proprio_recai_no_geral_da_clinica() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0),
+        snapshot_com(age_band_years=25.0),
         agregados={None: agregado_com(age_band=None, sample_size=1000)},
     )
 
@@ -344,7 +375,7 @@ def test_faixa_casada_sem_agregado_proprio_recai_no_geral_da_clinica() -> None:
 def test_clinica_sem_agregado_nenhum_devolve_recomendacao_vazia_com_baixa_confianca(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    fonte = FonteFalsa(snapshot_com(age_years=30.0), agregados={})
+    fonte = FonteFalsa(snapshot_com(age_band_years=25.0), agregados={})
 
     with caplog.at_level(logging.WARNING, logger="app.services.propensity_service"):
         resultado = obter_propensao(fonte, Settings())
@@ -360,7 +391,7 @@ def test_feature_date_servida_e_sempre_a_do_snapshot_nao_a_do_agregado(
     feature_date_do_agregado: date,
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, feature_date=date(2026, 9, 1)),
+        snapshot_com(age_band_years=25.0, feature_date=date(2026, 9, 1)),
         agregados={"25-34": agregado_com(age_band="25-34", feature_date=feature_date_do_agregado)},
     )
 
@@ -371,7 +402,7 @@ def test_feature_date_servida_e_sempre_a_do_snapshot_nao_a_do_agregado(
 
 def test_agregado_com_feature_version_divergente_da_do_snapshot_e_recusado() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, feature_version="v1"),
+        snapshot_com(age_band_years=25.0, feature_version="v1"),
         agregados={"25-34": agregado_com(age_band="25-34", feature_version="v2")},
     )
 
@@ -381,7 +412,7 @@ def test_agregado_com_feature_version_divergente_da_do_snapshot_e_recusado() -> 
 
 def test_agregado_posterior_ao_snapshot_e_recusado_por_seria_dado_do_futuro() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, feature_date=date(2026, 9, 1)),
+        snapshot_com(age_band_years=25.0, feature_date=date(2026, 9, 1)),
         agregados={"25-34": agregado_com(age_band="25-34", feature_date=date(2026, 9, 2))},
     )
 
@@ -391,7 +422,7 @@ def test_agregado_posterior_ao_snapshot_e_recusado_por_seria_dado_do_futuro() ->
 
 def test_agregado_anterior_ao_snapshot_e_aceito_como_defasagem_normal() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, feature_date=date(2026, 9, 10)),
+        snapshot_com(age_band_years=25.0, feature_date=date(2026, 9, 10)),
         agregados={"25-34": agregado_com(age_band="25-34", feature_date=date(2026, 9, 1))},
     )
 
@@ -403,7 +434,7 @@ def test_agregado_anterior_ao_snapshot_e_aceito_como_defasagem_normal() -> None:
 
 def test_agregado_de_outra_clinica_e_recusado() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0),
+        snapshot_com(age_band_years=25.0),
         agregados={"25-34": agregado_com(age_band="25-34", tenant_id="outra-clinica")},
     )
 
@@ -426,7 +457,7 @@ def test_log_da_recusa_do_agregado_nomeia_o_eixo_divergente_sem_expor_os_valores
 ) -> None:
     _, stream = fabrica_logger_json_capturado("app.services.propensity_service")
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, tenant_id="tenant-abc"),
+        snapshot_com(age_band_years=25.0, tenant_id="tenant-abc"),
         agregados={"25-34": agregado_com(age_band="25-34", tenant_id="outra-clinica")},
     )
 
@@ -441,7 +472,7 @@ def test_log_da_recusa_do_agregado_nomeia_o_eixo_divergente_sem_expor_os_valores
 
 def test_busca_do_agregado_usa_o_tenant_id_pedido_nunca_outro() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, tenant_id="tenant-abc"),
+        snapshot_com(age_band_years=25.0, tenant_id="tenant-abc"),
         agregados={"25-34": agregado_com(age_band="25-34", tenant_id="tenant-abc")},
     )
 
@@ -451,7 +482,7 @@ def test_busca_do_agregado_usa_o_tenant_id_pedido_nunca_outro() -> None:
 
 
 def test_recusa_feature_date_no_futuro_sem_chamar_a_fonte() -> None:
-    fonte = FonteFalsa(snapshot_com(age_years=30.0))
+    fonte = FonteFalsa(snapshot_com(age_band_years=25.0))
     amanha = date.today() + timedelta(days=1)
 
     with pytest.raises(FutureFeatureDateError):
@@ -462,7 +493,7 @@ def test_recusa_feature_date_no_futuro_sem_chamar_a_fonte() -> None:
 
 def test_identidade_do_snapshot_divergente_e_recusada_antes_de_buscar_agregado() -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, tenant_id="outra-clinica"),
+        snapshot_com(age_band_years=25.0, tenant_id="outra-clinica"),
     )
 
     with pytest.raises(SnapshotIdentityMismatchError):
@@ -472,7 +503,7 @@ def test_identidade_do_snapshot_divergente_e_recusada_antes_de_buscar_agregado()
 
 
 def test_snapshot_posterior_ao_corte_pedido_e_recusado_antes_de_buscar_agregado() -> None:
-    fonte = FonteFalsa(snapshot_com(age_years=30.0, feature_date=date(2026, 9, 1)))
+    fonte = FonteFalsa(snapshot_com(age_band_years=25.0, feature_date=date(2026, 9, 1)))
 
     with pytest.raises(FeatureDateNotHonoredError):
         obter_propensao(fonte, Settings(), feature_date=date(2026, 8, 20))
@@ -491,7 +522,7 @@ def test_log_da_propensao_servida_nao_expoe_idade_nem_client_id(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fonte = FonteFalsa(
-        snapshot_com(age_years=30.0, client_id="cliente-super-secreto"),
+        snapshot_com(age_band_years=25.0, client_id="cliente-super-secreto"),
         agregados={"25-34": agregado_com(age_band="25-34")},
     )
 

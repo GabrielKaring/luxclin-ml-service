@@ -106,12 +106,14 @@ Antes de tudo isso vem uma guarda dura: idade abaixo de `ML_PROPENSITY_MIN_AGE` 
 recomendação nenhuma, e a resposta sai com `below_minimum_age` verdadeiro e `recommendations` vazio,
 sem sequer consultar agregado. É a parte da RN 03 que não depende de saber quais procedimentos são
 restritos a adultos — esse metadado ainda não tem fonte neste serviço, então a guarda é grossa de
-propósito. Ela depende de a fonte expor `age_years`: paciente sem idade não é barrado por ela e cai
-no agregado geral, como qualquer um sem faixa. Idade que a fonte devolveu acima do plausível também
-não barra — cai no geral —, mas idade negativa barra, por ser menor que o mínimo, o que é o lado
-conservador de errar. Com `below_minimum_age` verdadeiro as outras flags não afirmam nada sobre
-ranking, porque não houve ranking: `low_confidence` vem falso e nenhum agregado chega a ser
-consultado.
+propósito. Ela depende de a fonte expor `age_band_years`, que não é a idade em anos e sim o limite
+inferior da faixa etária da paciente (0 para menor de idade, 18, 25, 35, 45, 55 e 65): com
+`ML_PROPENSITY_MIN_AGE` fora desses limites, a guarda barra a faixa inteira do mínimo, inclusive
+quem já o alcançou. Paciente sem idade não é barrado por ela e cai no agregado geral, como qualquer
+um sem faixa. Idade que a fonte devolveu acima do plausível também não barra — cai no geral —, mas
+idade negativa barra, por ser menor que o mínimo, o que é o lado conservador de errar. Com
+`below_minimum_age` verdadeiro as outras flags não afirmam nada sobre ranking, porque não houve
+ranking: `low_confidence` vem falso e nenhum agregado chega a ser consultado.
 
 Cada recomendação carrega a evidência que a sustenta: o percentual da faixa que realizou aquele
 procedimento, o tamanho da amostra por trás dele e uma frase pronta para a tela. Só agregado, nunca

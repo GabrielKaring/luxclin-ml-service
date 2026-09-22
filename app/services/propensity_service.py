@@ -25,7 +25,7 @@ from app.services.feature_service import (
 logger = logging.getLogger(__name__)
 
 MODEL_VERSION = "age-band-popularity-0.1.0"
-AGE_FEATURE = "age_years"
+AGE_FEATURE = "age_band_years"
 
 
 class AggregateIdentityMismatchError(RuntimeError):
@@ -219,7 +219,14 @@ async def _fetch(
 
 
 def _age_of(snapshot: FeatureSnapshot) -> float | None:
-    """Lê a idade do snapshot, e não do vetor, que descarta os valores com histórico curto."""
+    """Lê a idade do snapshot, e não do vetor, que descarta os valores com histórico curto.
+
+    A fonte não expõe a idade em anos, e sim o limite inferior da faixa etária em que a paciente
+    está na `feature_date` (0 para menor de idade, 18, 25, 35, 45, 55 e 65). As guardas abaixo
+    tratam esse limite como a idade: casar a faixa só é exato enquanto todo limite inferior de
+    `ML_AGE_BANDS` for também um limite da fonte, e a idade mínima erra para o lado seguro,
+    barrando quem está na faixa do mínimo sem tê-lo alcançado.
+    """
     if AGE_FEATURE not in snapshot.values:
         logger.warning(
             "A fonte não expõe a feature %s: sem ela toda recomendação cai no geral da clínica.",
@@ -231,6 +238,8 @@ def _age_of(snapshot: FeatureSnapshot) -> float | None:
 
 def _is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
     """Idade abaixo do mínimo não recebe recomendação, e valor corrompido erra para o lado seguro.
+
+    A idade aqui é o limite inferior da faixa que `_age_of` lê, não a idade em anos.
 
     A parte que depende de saber quais procedimentos são restritos a adultos não tem fonte neste
     serviço. Enquanto não tiver, a guarda é grossa: ninguém abaixo do mínimo recebe lista nenhuma.
@@ -244,7 +253,10 @@ def _is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
 
 
 def _band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
-    """Casa a idade em anos inteiros, porque as faixas são contíguas em inteiros, não em reais."""
+    """Casa o valor como inteiro, porque as faixas são contíguas em inteiros, não em reais.
+
+    O valor é o limite inferior da faixa que `_age_of` lê, não a idade em anos.
+    """
     if age is None:
         return None
     if not math.isfinite(age) or not 0 <= age <= MAX_PLAUSIBLE_AGE:
