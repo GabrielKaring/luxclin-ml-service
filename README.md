@@ -149,6 +149,54 @@ O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele s
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
 janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
 
+## Token de serviço: geração e rotação
+
+`ML_SERVICE_TOKEN` aceita **mais de um token**, separados por vírgula, e qualquer um deles
+autentica. Fora de uma rotação em andamento a variável carrega um token só. A decisão está no
+[ADR 0019](docs/adr/0019-lista-de-tokens-para-rotacao-sem-janela.md).
+
+### Gerar o segredo
+
+```bash
+openssl rand -hex 32
+```
+
+São 64 caracteres hexadecimais, com 256 bits de entropia. Use esse formato e não invente outro: um
+token hexadecimal nunca contém vírgula, que é o separador da lista. Um segredo com vírgula seria
+lido como dois tokens, e nenhum dos dois pedaços bateria com o que o chamador envia. Sem `openssl`
+à mão, `python -c "import secrets; print(secrets.token_hex(32))"` gera o mesmo formato.
+
+O valor vive só na configuração de cada ambiente: no `.env` local, que o `.gitignore` bloqueia, e no
+gerenciador de segredos do deploy. Ele nunca entra no git, nem em `.env.example`, nem em teste,
+nem em `docker-compose.yml`. Quem guardar o mesmo valor do lado do Laravel não deve confundi-lo
+com o `ML_FEATURE_STORE_TOKEN`, que lá já existe e é a credencial do sentido oposto: a que este
+serviço apresenta à feature store.
+
+### Trocar o segredo sem janela de falha
+
+O serviço lê a variável uma vez, na subida do processo (`get_settings` guarda o `Settings` em
+cache), então cada etapa abaixo só vale depois de um restart ou deploy do lado que mudou.
+
+1. **Gere o token novo** com o comando acima.
+2. **Publique o novo ao lado do antigo no serviço de ML:** `ML_SERVICE_TOKEN=<antigo>,<novo>`, e
+   reinicie. A partir daqui os dois autenticam, e nenhuma chamada é recusada por token.
+3. **Troque o token em cada chamador configurado** para o novo, e faça o deploy de cada um. Hoje o
+   único chamador é o monitoramento que lê o `/metrics`; o Laravel entra nesta lista quando passar a
+   chamar o serviço.
+4. **Confirme que as chamadas passam com o novo.** A chamada com o token novo responde `200`:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <novo>" <url-do-servico>/metrics
+   ```
+   O serviço não registra qual dos tokens da lista autenticou cada chamada, de propósito, para o
+   log não carregar nada derivado do segredo. Por isso, a prova de que nenhum chamador ficou com o
+   antigo é a configuração de cada um deles, conferida no passo 3, e não o log.
+5. **Remova o antigo:** `ML_SERVICE_TOKEN=<novo>`, e reinicie. A mesma chamada com o token antigo
+   passa a responder `401`. Acompanhe o log do serviço logo depois: a linha
+   `Credencial de serviço inválida.` aparecendo é chamador que ficou para trás.
+
+Se algo der errado no meio do caminho, volte ao passo 2: enquanto os dois tokens estiverem na lista,
+qualquer chamador funciona com qualquer um deles.
+
 ## Contexto de requisição
 
 Toda resposta traz o header `X-Request-Id`, inclusive a de erro. O serviço reaproveita o valor que
@@ -175,9 +223,9 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
 | `ML_FEATURE_STORE_TIMEOUT_SECONDS` | `5.0` | Teto de espera, em segundos, de cada chamada à feature store. |
 | `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
-| `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima de features preenchidas. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
+| `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima das features sempre preenchidas que chegaram com valor. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
 | `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
-| `ML_SERVICE_TOKEN` | vazio | Token do chamador interno. Sem ele, `/metrics` e as rotas de `/api/ml` respondem `503`. |
+| `ML_SERVICE_TOKEN` | vazio | Tokens aceitos do chamador interno, separados por vírgula; qualquer um autentica. Mais de um só durante a [rotação](#trocar-o-segredo-sem-janela-de-falha). Vazio, ou só com vírgulas e espaços, `/metrics` e as rotas de `/api/ml` respondem `503`. |
 | `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para o ranking dela ser considerado sustentado. Abaixo disso, a rota do paciente recai no agregado da clínica e a de faixa etária serve a própria faixa; as duas marcam `low_confidence` verdadeiro. |
 | `ML_PROPENSITY_MIN_AGE` | `18` | Idade mínima para receber recomendação. Abaixo dela a resposta vem sem nenhuma, com `below_minimum_age` verdadeiro e sem consultar agregado. Acima de `100` derruba o serviço no boot. |
 | `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` | `10` | Amostra mínima para uma célula ser divulgada. Abaixo dela a resposta vem sem recomendação nenhuma, pelo [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md). |

@@ -66,6 +66,35 @@ histórico em dias que veio do snapshot e a janela mínima aplicada. A linha sob
 quando há histórico suficiente e a fração fica abaixo do mínimo, que é o sintoma de materialização
 quebrada; cliente novo ou esparso fica no nível informativo.
 
+O denominador **não** é o total de chaves recebidas. É `ALWAYS_FILLED_FEATURES`, as cinco features
+que a materialização preenche para qualquer cliente:
+
+| Feature |
+|---|
+| `appointments_count_lifetime` |
+| `appointments_count_365d` |
+| `completed_appointments_count_lifetime` |
+| `revenue_365d` |
+| `distinct_procedures_lifetime` |
+
+O numerador é quantas delas vieram com valor, e a ausência da chave conta igual a `None`. As chaves
+esparsas por procedimento, `procedure_<uuid>_*`, só existem para procedimento que a cliente de fato
+realizou. Contadas no denominador, elas fariam a completude subir com o repertório da cliente e não
+com a qualidade do dado, e por isso ficam fora da conta, nulas ou preenchidas.
+
+É o mesmo divisor do produtor: no `luxclin-backend`, o `FeatureCompletenessService` divide por
+`FeatureName::alwaysFilled()`. As duas pontas medem a mesma coisa, então o aviso daqui e a falha do
+job de materialização de lá contam a mesma história sobre o mesmo vetor. Na prática, a medida é
+**canário de regressão da materialização**, não medida de qualidade da base: essas cinco features
+são sempre numéricas quando a materialização funciona.
+
+A lista é **cópia manual** do produtor, e esse é o acoplamento que ela carrega. Ela não depende de
+`feature_version`, e nada neste serviço percebe se `alwaysFilled()` mudar do lado Laravel: uma
+feature nova ali fica fora da conta aqui, e uma removida passa a contar como sempre ausente e
+derruba a fração em todo cliente. É também uma exceção ao conjunto aberto descrito acima, como o
+`AGE_FEATURE` de `app/services/propensity_service.py`: renomear uma dessas cinco do lado Laravel
+exige mudança aqui, no mesmo movimento.
+
 A linha **não nomeia** a feature que veio nula, e a omissão é deliberada: nome de feature isolado é
 esquema, mas "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao
 `client_id` pelo `request_id`. O motivo inteiro está em [05-lgpd-e-logs.md](05-lgpd-e-logs.md).

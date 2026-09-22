@@ -1,6 +1,8 @@
 # ADR 0010 — Credencial de serviço no `/metrics`, e o `/health` aberto
 
-- **Status:** Aceito
+- **Status:** Aceito. A consequência negativa "Token único e sem rotação" foi superada pelo ADR
+  [0019](0019-lista-de-tokens-para-rotacao-sem-janela.md), que aceita uma lista de tokens para a
+  troca do segredo em duas etapas e registra o comando de geração que a distribuição não tinha.
 - **Data:** 2026-09-14
 - **Atualiza:** a seção "Exposição" do ADR [0008](0008-metricas-em-json-proprio.md), que descrevia o
   `/metrics` como aberto.
