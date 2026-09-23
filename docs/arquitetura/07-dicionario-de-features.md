@@ -43,8 +43,9 @@ e recusa o resto antes de qualquer chamada HTTP, o que a rota traduz em `400`. A
 [`0005`](../adr/0005-rastreabilidade-de-modelo.md). O terceiro, `model_version`, passou a existir com
 a propensão por faixa etária: `app/services/propensity_service.py` declara
 `MODEL_VERSION = "age-band-popularity-0.1.0"`, o baseline de popularidade que serve as duas rotas de
-propensão enquanto não houver modelo treinado. O vetor de features não o carrega, porque ele
-identifica a inferência, não o dado de entrada.
+propensão enquanto não houver modelo treinado, e `app/services/next_procedure_service.py` declara
+`MODEL_VERSION = "age-band-sequence-0.1.0"`, a regra de associação do próximo procedimento. O vetor
+de features não o carrega, porque ele identifica a inferência, não o dado de entrada.
 
 ## A janela mínima de histórico
 
@@ -107,10 +108,13 @@ quebram em silêncio se mudarem do lado Laravel. Além das cinco de completude, 
 | Chave | Quem lê | O que o valor significa |
 |---|---|---|
 | `age_band_years` | `AGE_FEATURE`, em [`cohort.py`](../../app/services/cohort.py) | O **limite inferior** da faixa etária da paciente na `feature_date` — 0 para menor de idade, 18, 25, 35, 45, 55 ou 65 —, e não a idade em anos |
+| `procedure_<uuid>_days_since_last` | `_last_procedure_of`, em [`next_procedure_service.py`](../../app/services/next_procedure_service.py) | Dias entre a última ocorrência daquele procedimento e a `feature_date`; ausente ou nulo para procedimento que a paciente nunca fez |
+| `procedure_<uuid>_count_lifetime` | `_last_procedure_of`, só no desempate | Quantas vezes a paciente fez aquele procedimento até a `feature_date` |
 
-A propensão casa esse limite com `ML_AGE_BANDS` e o compara com `ML_PROPENSITY_MIN_AGE` como se fosse
-a idade. Os dois efeitos disso estão no [`README.md`](../../README.md): casar é exato enquanto todo
-limite inferior configurado for também limite da fonte, e a idade mínima erra para o lado seguro.
+A propensão e o próximo procedimento casam esse limite com `ML_AGE_BANDS` e o comparam com
+`ML_PROPENSITY_MIN_AGE` como se fosse a idade. Os dois efeitos disso estão no
+[`README.md`](../../README.md): casar é exato enquanto todo limite inferior configurado for também
+limite da fonte, e a idade mínima erra para o lado seguro.
 
 O significado do valor muda com a `feature_version` da fonte, e este serviço não confere qual veio
 antes de ler a idade. Na `v1` do produtor a mesma chave carregava o decênio (`floor(idade/10)*10`);
@@ -124,8 +128,14 @@ roda antes dessa conferência. Do lado do produtor há só a instrução de rema
 
 As chaves esparsas `procedure_<uuid>_days_since_last` e `procedure_<uuid>_count_lifetime` têm o
 formato decidido na emenda do ADR
-[`0016`](../adr/0016-contrato-do-historico-no-vetor-de-propensao.md), mas nenhuma regra deste
-serviço as lê ainda: atravessam o vetor como qualquer outra chave, e só ficam de fora da completude.
+[`0016`](../adr/0016-contrato-do-historico-no-vetor-de-propensao.md). Só a rota de próximo
+procedimento as lê, para achar o último procedimento da paciente: o de menos dias, com empate
+decidido pela contagem maior e depois pelo menor `procedure_id`, pelo item 5 do ADR
+[`0020`](../adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O trecho do meio precisa ser
+UUID, para que uma feature de nome fixo com o mesmo prefixo e sufixo não passe por procedimento.
+Valor de dias não finito, negativo ou acima de uma vida inteira fica de fora, com aviso no log. A
+propensão não as lê, e o score dela segue sem histórico. No vetor, elas atravessam como qualquer
+outra chave, e só ficam de fora da completude.
 
 ## A tabela que ainda não existe
 

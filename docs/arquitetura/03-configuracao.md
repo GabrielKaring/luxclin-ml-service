@@ -24,17 +24,19 @@ class Settings(BaseSettings):
     propensity_min_age: int = Field(default=18, ge=0, le=MAX_CONFIGURABLE_AGE)
     propensity_min_disclosure_sample: int = Field(default=10, gt=0)
     propensity_clinical_filter_enabled: bool = False
+    next_procedure_min_support: int = Field(default=20, gt=0)
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )
 ```
 
-Sete campos usam `Field` com restrição, e não só tipo: `gt=0` no teto de espera, na janela de
-histórico, na amostra mínima da propensão e no piso de divulgação, `ge=0, le=1` na fração de
-completude, `ge=0, le=MAX_CONFIGURABLE_AGE` na idade mínima para recomendar e `min_length=1` nas
-faixas etárias. O tipo sozinho aceitaria `ML_FEATURE_STORE_TIMEOUT_SECONDS=0`, que é um `float`
-legítimo e uma chamada que nunca espera, ou `ML_AGE_BANDS=` vazio, que deixaria a propensão sem faixa
-nenhuma para casar. A restrição move o erro para a subida do processo.
+Oito campos usam `Field` com restrição, e não só tipo: `gt=0` no teto de espera, na janela de
+histórico, na amostra mínima da propensão, no piso de divulgação e no piso de suporte do próximo
+procedimento, `ge=0, le=1` na fração de completude, `ge=0, le=MAX_CONFIGURABLE_AGE` na idade mínima
+para recomendar e `min_length=1` nas faixas etárias. O tipo sozinho aceitaria
+`ML_FEATURE_STORE_TIMEOUT_SECONDS=0`, que é um `float` legítimo e uma chamada que nunca espera, ou
+`ML_AGE_BANDS=` vazio, que deixaria a propensão sem faixa nenhuma para casar. A restrição move o
+erro para a subida do processo.
 
 Dois campos não chegam prontos da variável de ambiente, e os dois pelo mesmo mecanismo: são listas
 escritas como uma linha separada por vírgula. O `NoDecode` desliga o parse de JSON que o

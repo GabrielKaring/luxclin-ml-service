@@ -66,15 +66,18 @@ qualquer consumidor do vetor compartilha, hoje três: `FutureFeatureDateError` e
 `SnapshotIdentityMismatchError`, quando o snapshot recebido é de outra clínica ou de outra pessoa.
 As da coorte etária, que a propensão e o próximo procedimento compartilham, vivem em
 `app/services/cohort.py`: `AggregateIdentityMismatchError` e `UnknownAgeBandError`. Em
-`app/services/propensity_service.py` fica só a que é dela, `AgeBandAggregateNotFoundError`. A tabela
-do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) tem as seis. As duas origens saem
-pela mesma porta: quem as traduz em status HTTP é `app/api/error_translation.py`, que guarda o mapa
-do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o
-gerenciador de contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é
-compartilhado: uma lista de tradução por rota são duas listas para manter em sincronia.
-`HTTPException` dentro do serviço amarraria a regra ao transporte e desfaria o que esta seção
-garante, e por isso ele só aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e
-`app/api/error_translation.py`.
+`app/services/propensity_service.py` fica só a que é dela, `AgeBandAggregateNotFoundError`, e em
+`app/services/next_procedure_service.py` a do próximo procedimento,
+`ProcedureSequenceNotFoundError`. A tabela do ADR
+[`0011`](../adr/0011-erro-de-dominio-para-status-http.md) tem as seis de serviço listadas antes
+dela; esta, que responde `404`, foi decidida no item 2 do ADR
+[`0020`](../adr/0020-modelo-de-proximo-procedimento-por-coorte.md). As duas origens saem pela mesma
+porta: quem as traduz em status HTTP é `app/api/error_translation.py`, que guarda o mapa do ADR
+[`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o gerenciador de
+contexto `translate_domain_errors`. Ele mora fora de `app/api/routes/` porque é compartilhado: uma
+lista de tradução por rota são duas listas para manter em sincronia. `HTTPException` dentro do
+serviço amarraria a regra ao transporte e desfaria o que esta seção garante, e por isso ele só
+aparece na borda: `app/core/tenancy.py`, `app/core/security.py` e `app/api/error_translation.py`.
 
 Embaixo de tudo continua a rede: o `ErrorHandlingMiddleware` (`app/core/errors.py`) transforma
 qualquer exceção que escape numa resposta `500` genérica. Ele não sabe nada de domínio, e não é o

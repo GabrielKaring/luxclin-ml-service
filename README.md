@@ -84,10 +84,12 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 | `GET /api/ml/procedure-propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band`, `low_confidence` e a evidência agregada de cada recomendação |
 | `GET /api/ml/procedure-propensity?age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente, com a mesma evidência agregada por recomendação |
+| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas, os três eixos de identidade, `age_band` e `low_confidence` |
+| `GET /api/ml/next-procedure?procedure_id=&age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | as sequências que partem de um procedimento numa faixa etária da clínica, com `confidence`, `lift`, os percentis de dias e a evidência agregada de cada uma |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
-do serviço, não de dado de clínica. As de features e de propensão são de negócio e dependem das duas
-coisas, tenant e credencial de serviço, como manda
+do serviço, não de dado de clínica. As de features, de propensão e de próximo procedimento são de
+negócio e dependem das duas coisas, tenant e credencial de serviço, como manda
 [02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
 
 Nas duas rotas de propensão, `low_confidence` falso promete sempre a mesma coisa: o ranking servido é
@@ -156,6 +158,42 @@ vale para o agregado, que é recusado quando vem de outra clínica, de outra fai
 [ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
 `ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
 vez de imputar número sobre a média da população.
+
+As duas rotas de próximo procedimento servem a regra de associação do
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), `age-band-sequence-0.1.0`,
+lida da rota `procedure-sequences` da feature store. Para um procedimento X, cada procedimento Y que
+as pacientes da coorte fizeram depois vira uma sugestão com `confidence` (das que fizeram X, a
+fração que fez Y dentro do horizonte), `lift` (quanto ter feito X aumenta a chance de fazer Y,
+comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
+sai por `confidence` decrescente, com desempate pelo `procedure_id`.
+
+A coorte é a da faixa quando ela tem pelo menos `ML_NEXT_PROCEDURE_MIN_SUPPORT` pacientes; abaixo
+disso, ou sem linha na fonte, a resposta recai no geral da clínica com `low_confidence` verdadeiro e
+`age_band` nulo, nas duas rotas. Sequência com menos pacientes que esse piso não vira sugestão. O
+piso de divulgação da propensão também vale aqui: coorte abaixo de
+`ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` não publica sugestão nenhuma, sequência abaixo dele também não
+sai, e o `lift` vem nulo quando a base de comparação da faixa fica abaixo dele, porque junto com a
+`confidence` ele deixaria calcular essa base. Na rota por faixa, `cohort_size` vem nulo abaixo do
+mesmo piso.
+
+Na do paciente, o último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
+snapshot. A faixa, `missing_age`, a guarda de `ML_PROPENSITY_MIN_AGE` e o filtro de restrição
+clínica funcionam como na propensão. A janela sai em datas, contadas a partir do último
+procedimento: `expected_from`, `expected_on` e `expected_to` são a data dele somada aos três
+percentis, arredondados para o dia mais próximo (30,5 dias viram 31). `window_status` situa a
+`feature_date` do snapshot nessa janela (`upcoming`, `open` ou `overdue`), e nunca o relógio.
+Paciente sem nenhum procedimento no snapshot responde `200` com `last_procedure` nulo e nenhuma
+sugestão. Se a clínica não tiver agregado nem para o geral, ou se a paciente estiver abaixo de
+`ML_PROPENSITY_MIN_AGE`, a resposta também é `200`: `last_procedure` vem preenchido, com
+`procedure_name` nulo, porque o nome só chega pelo agregado, e a lista vem vazia. `low_confidence`
+só vem verdadeiro quando foi o geral que se serviu. Se nada foi servido, ele vem falso.
+
+A rota por faixa descreve a coorte e não filtra por restrição clínica. `procedure_id` fora de forma
+e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faixa não pode ser
+servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
+com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
+procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agregado de outra
+`feature_version` ou de `feature_date` posterior à do snapshot.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
