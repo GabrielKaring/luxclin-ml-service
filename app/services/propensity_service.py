@@ -106,7 +106,7 @@ async def get_age_band_propensity(
 ) -> AgeBandPropensity:
     """Ranqueia os procedimentos de uma faixa etária na clínica, sem recorte por paciente."""
     reject_future_date(feature_date)
-    band = _configured_band(age_band, settings.age_bands)
+    band = configured_band(age_band, settings.age_bands)
     aggregate = await _fetch(
         source, tenant_id=tenant_id, age_band=band.label, feature_date=feature_date
     )
@@ -129,7 +129,7 @@ async def get_age_band_propensity(
     )
 
 
-def _configured_band(age_band: str, bands: list[AgeBand]) -> AgeBand:
+def configured_band(age_band: str, bands: list[AgeBand]) -> AgeBand:
     """Aceita só rótulo configurado: faixa livre viraria consulta que a fonte nunca conheceu."""
     match = next((band for band in bands if band.label == age_band), None)
     if match is None:
@@ -174,12 +174,12 @@ def _evidence_for(
         sample_size=sample_size,
         summary=(
             f"{share_percent:.1f}% das {sample_size} pacientes "
-            f"{_cohort_phrase(age_band)} nesta clínica realizaram {procedure.procedure_name}."
+            f"{cohort_phrase(age_band)} nesta clínica realizaram {procedure.procedure_name}."
         ),
     )
 
 
-def _cohort_phrase(age_band: str | None) -> str:
+def cohort_phrase(age_band: str | None) -> str:
     """Lê o rótulo em voz de frase: a faixa aberta `65+` não cabe num "de 65+ anos"."""
     if age_band is None:
         return "atendidas"

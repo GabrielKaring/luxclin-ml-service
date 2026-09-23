@@ -14,6 +14,7 @@ from app.services.feature_service import (
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
+from app.services.next_procedure_service import ProcedureSequenceNotFoundError
 from app.services.propensity_service import (
     AgeBandAggregateNotFoundError,
     AggregateIdentityMismatchError,
@@ -75,6 +76,11 @@ def test_timeout_traduz_para_504_mesmo_herdando_de_indisponivel() -> None:
             AgeBandAggregateNotFoundError("clínica sem agregado da faixa"),
             status.HTTP_404_NOT_FOUND,
             "Clínica sem agregado para essa faixa etária.",
+        ),
+        (
+            ProcedureSequenceNotFoundError("clínica sem sequência para o procedimento"),
+            status.HTTP_404_NOT_FOUND,
+            "Clínica sem sequência para esse procedimento.",
         ),
     ],
 )

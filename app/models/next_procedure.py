@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.propensity import ClinicalAgeRestriction
+from app.models.propensity import ClinicalAgeRestriction, PropensityEvidence
 
 
 class ProcedureTransition(ClinicalAgeRestriction):
@@ -60,3 +60,36 @@ class ProcedureSequenceSnapshot(BaseModel):
             if transition.band_count > self.band_size:
                 raise ValueError("band_count não pode ser maior que band_size.")
         return self
+
+
+class NextProcedureRule(BaseModel):
+    """Uma sequência X→Y da coorte, com a força dela e a janela típica em dias."""
+
+    procedure_id: str
+    procedure_name: str
+    support_count: int = Field(ge=0)
+    confidence: float = Field(ge=0.0, le=1.0)
+    lift: float | None = Field(ge=0.0)
+    days_p25: float = Field(ge=0)
+    days_median: float = Field(ge=0)
+    days_p75: float = Field(ge=0)
+    evidence: PropensityEvidence
+
+
+class ProcedureRules(BaseModel):
+    """As sequências que partem de um procedimento numa faixa etária da clínica, ou no geral.
+
+    `cohort_size` é nulo quando a coorte fica abaixo do piso de divulgação: publicar o tamanho
+    exato de uma coorte pequena diria quantas pacientes daquela faixa fizeram o procedimento.
+    """
+
+    procedure_id: str
+    procedure_name: str
+    age_band: str | None
+    feature_date: date
+    feature_version: str
+    model_version: str
+    horizon_days: int
+    cohort_size: int | None
+    low_confidence: bool
+    rules: list[NextProcedureRule]
