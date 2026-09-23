@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.gateways.feature_store import ClientNotFoundError
 from app.models.features import FeatureSnapshot
 from app.models.propensity import AgeBandPropensitySnapshot, PatientPropensity, ProcedureShare
+from app.services.cohort import AggregateIdentityMismatchError
 from app.services.feature_service import (
     FeatureDateNotHonoredError,
     FutureFeatureDateError,
@@ -16,7 +17,6 @@ from app.services.feature_service import (
 )
 from app.services.propensity_service import (
     MODEL_VERSION,
-    AggregateIdentityMismatchError,
     get_age_band_propensity,
     get_patient_propensity,
     rank_procedures,
@@ -456,7 +456,7 @@ def test_baseline_devolvido_com_age_band_preenchido_em_vez_de_nulo_e_recusado() 
 def test_log_da_recusa_do_agregado_nomeia_o_eixo_divergente_sem_expor_os_valores(
     fabrica_logger_json_capturado: CapturaDeLogger,
 ) -> None:
-    _, stream = fabrica_logger_json_capturado("app.services.propensity_service")
+    _, stream = fabrica_logger_json_capturado("app.services.cohort")
     fonte = FonteFalsa(
         snapshot_com(age_band_years=25.0, tenant_id="tenant-abc"),
         agregados={"25-34": agregado_com(age_band="25-34", tenant_id="outra-clinica")},

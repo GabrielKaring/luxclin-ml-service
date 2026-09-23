@@ -11,12 +11,12 @@ from app.models.next_procedure import (
     ProcedureTransition,
 )
 from app.models.propensity import PropensityEvidence
-from app.services.feature_service import reject_future_date, require_honored_date
-from app.services.propensity_service import (
-    AggregateIdentityMismatchError,
+from app.services.cohort import (
     cohort_phrase,
     configured_band,
+    reject_diverged_aggregate,
 )
+from app.services.feature_service import reject_future_date, require_honored_date
 
 logger = logging.getLogger(__name__)
 
@@ -240,13 +240,7 @@ def _require_matching_sequences(
         )
         if requested != received
     ]
-    if diverged:
-        logger.warning(
-            "A fonte devolveu sequências que não correspondem ao pedido: %s.", ", ".join(diverged)
-        )
-        raise AggregateIdentityMismatchError(
-            "A fonte devolveu agregado que não corresponde ao pedido."
-        )
+    reject_diverged_aggregate(diverged)
 
 
 def _log_identity(feature_version: str, feature_date: date) -> None:

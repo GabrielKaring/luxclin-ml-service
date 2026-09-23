@@ -64,8 +64,9 @@ serviço as deixa passar sem capturar. Em `app/services/feature_service.py` vive
 qualquer consumidor do vetor compartilha, hoje três: `FutureFeatureDateError` e
 `FeatureDateNotHonoredError`, quando o corte temporal pedido é impossível ou não foi honrado, e
 `SnapshotIdentityMismatchError`, quando o snapshot recebido é de outra clínica ou de outra pessoa.
-As da propensão vivem em `app/services/propensity_service.py`, também três:
-`AggregateIdentityMismatchError`, `UnknownAgeBandError` e `AgeBandAggregateNotFoundError`. A tabela
+As da coorte etária, que a propensão e o próximo procedimento compartilham, vivem em
+`app/services/cohort.py`: `AggregateIdentityMismatchError` e `UnknownAgeBandError`. Em
+`app/services/propensity_service.py` fica só a que é dela, `AgeBandAggregateNotFoundError`. A tabela
 do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) tem as seis. As duas origens saem
 pela mesma porta: quem as traduz em status HTTP é `app/api/error_translation.py`, que guarda o mapa
 do ADR [`0011`](../adr/0011-erro-de-dominio-para-status-http.md) e o entrega às rotas como o

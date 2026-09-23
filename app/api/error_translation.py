@@ -9,17 +9,14 @@ from app.gateways.feature_store import (
     FeatureStoreUnavailableError,
     InvalidIdentifierError,
 )
+from app.services.cohort import AggregateIdentityMismatchError, UnknownAgeBandError
 from app.services.feature_service import (
     FeatureDateNotHonoredError,
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
 from app.services.next_procedure_service import ProcedureSequenceNotFoundError
-from app.services.propensity_service import (
-    AgeBandAggregateNotFoundError,
-    AggregateIdentityMismatchError,
-    UnknownAgeBandError,
-)
+from app.services.propensity_service import AgeBandAggregateNotFoundError
 
 DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     FutureFeatureDateError: (

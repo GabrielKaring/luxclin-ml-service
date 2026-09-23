@@ -7,12 +7,11 @@ import pytest
 from app.core.config import Settings
 from app.models.features import FeatureSnapshot
 from app.models.propensity import AgeBandPropensity, AgeBandPropensitySnapshot, ProcedureShare
+from app.services.cohort import AggregateIdentityMismatchError, UnknownAgeBandError
 from app.services.feature_service import FeatureDateNotHonoredError, FutureFeatureDateError
 from app.services.propensity_service import (
     MODEL_VERSION,
     AgeBandAggregateNotFoundError,
-    AggregateIdentityMismatchError,
-    UnknownAgeBandError,
     get_age_band_propensity,
 )
 

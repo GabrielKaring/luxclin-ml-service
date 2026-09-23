@@ -106,7 +106,7 @@ quebram em silêncio se mudarem do lado Laravel. Além das cinco de completude, 
 
 | Chave | Quem lê | O que o valor significa |
 |---|---|---|
-| `age_band_years` | `AGE_FEATURE`, em [`propensity_service.py`](../../app/services/propensity_service.py) | O **limite inferior** da faixa etária da paciente na `feature_date` — 0 para menor de idade, 18, 25, 35, 45, 55 ou 65 —, e não a idade em anos |
+| `age_band_years` | `AGE_FEATURE`, em [`cohort.py`](../../app/services/cohort.py) | O **limite inferior** da faixa etária da paciente na `feature_date` — 0 para menor de idade, 18, 25, 35, 45, 55 ou 65 —, e não a idade em anos |
 
 A propensão casa esse limite com `ML_AGE_BANDS` e o compara com `ML_PROPENSITY_MIN_AGE` como se fosse
 a idade. Os dois efeitos disso estão no [`README.md`](../../README.md): casar é exato enquanto todo
@@ -116,7 +116,7 @@ O significado do valor muda com a `feature_version` da fonte, e este serviço n�
 antes de ler a idade. Na `v1` do produtor a mesma chave carregava o decênio (`floor(idade/10)*10`);
 lido como limite de faixa, um snapshot `v1` segmentaria errado — uma paciente de 29 anos, com valor
 20, cairia em `18-24` —, sem nunca deixar menor de idade passar, porque o decênio abaixo de 18 é 0
-ou 10. A única conferência de versão que existe é `_require_compatible_axes`, que recusa snapshot e
+ou 10. A única conferência de versão que existe é `require_compatible_axes`, que recusa snapshot e
 agregado de `feature_version` diferentes: um snapshot `v1` com agregado `v2` dá erro em vez de
 segmentar errado. A segmentação errada exige as duas pontas em `v1`, e a guarda de idade mínima
 roda antes dessa conferência. Do lado do produtor há só a instrução de rematerializar o histórico

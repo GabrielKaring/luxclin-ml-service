@@ -9,17 +9,14 @@ from app.gateways.feature_store import (
     FeatureStoreUnavailableError,
     InvalidIdentifierError,
 )
+from app.services.cohort import AggregateIdentityMismatchError, UnknownAgeBandError
 from app.services.feature_service import (
     FeatureDateNotHonoredError,
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
 from app.services.next_procedure_service import ProcedureSequenceNotFoundError
-from app.services.propensity_service import (
-    AgeBandAggregateNotFoundError,
-    AggregateIdentityMismatchError,
-    UnknownAgeBandError,
-)
+from app.services.propensity_service import AgeBandAggregateNotFoundError
 
 
 def test_timeout_traduz_para_504_mesmo_herdando_de_indisponivel() -> None:

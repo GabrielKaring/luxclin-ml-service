@@ -6,6 +6,7 @@ import pytest
 
 from app.core.config import Settings
 from app.models.next_procedure import ProcedureSequenceSnapshot, ProcedureTransition
+from app.services.cohort import AggregateIdentityMismatchError
 from app.services.feature_service import FeatureDateNotHonoredError, FutureFeatureDateError
 from app.services.next_procedure_service import (
     MODEL_VERSION,
@@ -14,7 +15,6 @@ from app.services.next_procedure_service import (
     get_procedure_rules,
     round_half_up,
 )
-from app.services.propensity_service import AggregateIdentityMismatchError
 from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 TENANT = "tenant-1"
