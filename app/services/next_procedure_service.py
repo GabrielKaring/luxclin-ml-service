@@ -169,18 +169,17 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
     Só conta chave cujo trecho do meio é UUID: uma feature de nome fixo que começasse com
     `procedure_` e terminasse no mesmo sufixo passaria por procedimento (ADR 0016). Valor ausente é
     procedimento nunca feito. Valor não finito, negativo ou acima de uma vida inteira é corrompido:
-    fica de fora, com aviso, em vez de virar número ou de estourar a conta das datas.
+    fica de fora, com aviso, em vez de virar número ou de estourar a conta das datas. O aviso conta
+    os descartes e não nomeia a chave: ela carrega o procedimento, e só existe para quem o fez.
     """
     history: list[_History] = []
+    discarded = 0
     for key, value in snapshot.values.items():
         match = _DAYS_SINCE_LAST_KEY.fullmatch(key)
         if match is None or value is None:
             continue
         if not math.isfinite(value) or not 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE:
-            logger.warning(
-                "A fonte devolveu %s fora da faixa possível: fica fora do histórico.",
-                key,
-            )
+            discarded += 1
             continue
         procedure_id = match[1]
         count = snapshot.values.get(_COUNT_KEY.format(procedure_id))
@@ -190,6 +189,12 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
                 days_since=round_half_up(value),
                 count=count if count is not None and math.isfinite(count) else 0.0,
             )
+        )
+    if discarded:
+        logger.warning(
+            "A fonte devolveu %d valor(es) de dias desde o último procedimento fora da faixa "
+            "possível: ficam fora do histórico.",
+            discarded,
         )
     return min(
         history,

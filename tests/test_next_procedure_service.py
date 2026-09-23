@@ -483,7 +483,7 @@ def test_chave_fora_do_padrao_e_valor_invalido_sao_ignorados_como_historico() ->
     ],
     ids=["nao_finito", "negativo", "acima_do_teto_plausivel"],
 )
-def test_dias_desde_o_ultimo_fora_da_faixa_possivel_e_descartado_com_aviso_no_log(
+def test_dias_desde_o_ultimo_fora_da_faixa_possivel_e_descartado_com_aviso_sem_procedimento_no_log(
     valor: float, descricao: str, fabrica_logger_json_capturado: CapturaDeLogger
 ) -> None:
     _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
@@ -493,10 +493,34 @@ def test_dias_desde_o_ultimo_fora_da_faixa_possivel_e_descartado_com_aviso_no_lo
     resultado = obter_proximo_procedimento(fonte)
 
     assert resultado.last_procedure is None
+    linha_completa = stream.getvalue()
+    linhas = [json.loads(linha) for linha in linha_completa.splitlines() if linha]
+    avisos = [linha for linha in linhas if linha["level"] == "WARNING"]
+    assert len(avisos) == 1
+    assert PROC_A not in linha_completa
+    assert "_days_since_last" not in linha_completa
+
+
+def test_mais_de_um_valor_descartado_no_mesmo_snapshot_produz_um_so_aviso_com_a_contagem(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": -1.0,
+                f"procedure_{PROC_B}_days_since_last": math.nan,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is None
     linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
     avisos = [linha for linha in linhas if linha["level"] == "WARNING"]
     assert len(avisos) == 1
-    assert chave in str(avisos[0]["message"])
+    assert "2" in str(avisos[0]["message"])
 
 
 def test_dias_desde_o_ultimo_ausente_e_descartado_sem_aviso_no_log(
@@ -512,6 +536,50 @@ def test_dias_desde_o_ultimo_ausente_e_descartado_sem_aviso_no_log(
     assert resultado.last_procedure is None
     linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
     assert all(linha["level"] != "WARNING" for linha in linhas)
+
+
+def test_snapshot_sem_descarte_nao_emite_aviso_no_log(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 10.0,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
+    assert all(linha["level"] != "WARNING" for linha in linhas)
+
+
+def test_valor_valido_no_meio_de_descartes_ainda_e_escolhido_como_ultimo_procedimento(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": -1.0,
+                f"procedure_{PROC_B}_days_since_last": 5.0,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == PROC_B
+    assert resultado.last_procedure.days_since == 5
+    linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
+    avisos = [linha for linha in linhas if linha["level"] == "WARNING"]
+    assert len(avisos) == 1
 
 
 def test_sem_nenhuma_chave_de_historico_last_procedure_e_nulo_e_sequencias_nao_e_consultada() -> (
