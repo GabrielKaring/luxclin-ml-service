@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     # Desligado até o catálogo ter a restrição por idade declarada: ligado antes, todo procedimento
     # sem `min_age` sai da lista, pela regra 3 do ADR 0017.
     propensity_clinical_filter_enabled: bool = False
+    next_procedure_min_support: int = Field(default=20, gt=0)
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

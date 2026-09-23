@@ -16,6 +16,7 @@ from app.gateways.feature_store import (
     log_feature_store_token_status,
 )
 from app.models.features import FeatureSnapshot
+from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AgeBand, AgeBandPropensitySnapshot
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -73,6 +74,47 @@ def buscar_propensao_por_faixa(
             tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
         )
     )
+
+
+def buscar_sequencias(
+    gateway: HttpFeatureStoreGateway,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str | None = None,
+    feature_date: date | None = None,
+) -> ProcedureSequenceSnapshot | None:
+    return asyncio.run(
+        gateway.fetch_procedure_sequences(
+            tenant_id=tenant_id,
+            procedure_id=procedure_id,
+            age_band=age_band,
+            feature_date=feature_date,
+        )
+    )
+
+
+PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO: dict[str, object] = {
+    "tenant_id": "tenant-1",
+    "age_band": "18-24",
+    "procedure_id": "proc-1",
+    "procedure_name": "Peeling",
+    "feature_date": "2026-09-01",
+    "feature_version": "v1",
+    "horizon_days": 180,
+    "cohort_size": 50,
+    "band_size": 200,
+    "next_procedures": [
+        {
+            "procedure_id": "proc-2",
+            "procedure_name": "Botox",
+            "patients_count": 10,
+            "band_count": 40,
+            "days_p25": 30.0,
+            "days_median": 60.0,
+            "days_p75": 90.0,
+        }
+    ],
+}
 
 
 AGE_BAND_SNAPSHOT_VALIDO: dict[str, object] = {
@@ -444,3 +486,133 @@ def test_rotulo_aceito_pelo_settings_nao_e_recusado_pelo_gateway(faixa: AgeBand)
     buscar_propensao_por_faixa(gateway, "tenant-1", faixa.label)
 
     assert len(transporte.chamadas) == 1
+
+
+def test_fetch_procedure_sequences_monta_url_query_e_header_de_tenant() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar_sequencias(
+        gateway, "tenant-abc", "proc-1", age_band="18-24", feature_date=date(2026, 3, 5)
+    )
+
+    requisicao = requisicoes[0]
+    assert requisicao.url.path.endswith("/procedure-sequences")
+    assert dict(requisicao.url.params) == {
+        "procedure_id": "proc-1",
+        "age_band": "18-24",
+        "feature_date": "2026-03-05",
+    }
+    assert requisicao.headers["X-Tenant-Id"] == "tenant-abc"
+
+
+def test_fetch_procedure_sequences_sem_age_band_nao_envia_query_de_faixa() -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+    assert dict(requisicoes[0].url.params) == {"procedure_id": "proc-1"}
+
+
+def test_resposta_404_em_sequencias_de_procedimento_devolve_none_sem_levantar_erro() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(404, {"detail": "not found"}))
+
+    resultado = buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+    assert resultado is None
+
+
+def test_resposta_500_em_sequencias_de_procedimento_vira_indisponibilidade() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(500, {"detail": "boom"}))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+
+def test_timeout_em_sequencias_de_procedimento_vira_timeout() -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("tempo esgotado", request=request)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    with pytest.raises(FeatureStoreTimeoutError):
+        buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+
+def test_rejeita_procedure_id_invalido_em_sequencias_sem_fazer_chamada_http() -> None:
+    gateway, transporte = gateway_com_transporte(
+        resposta_json(200, PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO)
+    )
+
+    with pytest.raises(InvalidIdentifierError):
+        buscar_sequencias(gateway, "tenant-1", "a/b")
+
+    assert transporte.chamadas == []
+
+
+def test_rejeita_tenant_id_invalido_em_sequencias_sem_fazer_chamada_http() -> None:
+    gateway, transporte = gateway_com_transporte(
+        resposta_json(200, PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO)
+    )
+
+    with pytest.raises(InvalidIdentifierError):
+        buscar_sequencias(gateway, "..", "proc-1")
+
+    assert transporte.chamadas == []
+
+
+def test_rejeita_age_band_invalido_em_sequencias_sem_fazer_chamada_http() -> None:
+    gateway, transporte = gateway_com_transporte(
+        resposta_json(200, PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO)
+    )
+
+    with pytest.raises(InvalidIdentifierError):
+        buscar_sequencias(gateway, "tenant-1", "proc-1", age_band="18a24")
+
+    assert transporte.chamadas == []
+
+
+def test_percentis_fora_de_ordem_em_sequencias_de_procedimento_vira_indisponibilidade() -> None:
+    payload_invalido = {
+        **PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO,
+        "next_procedures": [
+            {
+                "procedure_id": "proc-2",
+                "procedure_name": "Botox",
+                "patients_count": 10,
+                "band_count": 40,
+                "days_p25": 90.0,
+                "days_median": 60.0,
+                "days_p75": 30.0,
+            }
+        ],
+    }
+    gateway, _ = gateway_com_transporte(resposta_json(200, payload_invalido))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+
+def test_cohort_size_maior_que_band_size_em_sequencias_de_procedimento_vira_indisponibilidade() -> (
+    None
+):
+    payload_invalido = {
+        **PROCEDURE_SEQUENCE_SNAPSHOT_VALIDO,
+        "cohort_size": 201,
+        "band_size": 200,
+    }
+    gateway, _ = gateway_com_transporte(resposta_json(200, payload_invalido))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_sequencias(gateway, "tenant-1", "proc-1")

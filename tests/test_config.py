@@ -88,6 +88,26 @@ def test_rejeita_feature_min_completeness_fora_do_intervalo(
         Settings(_env_file=None)
 
 
+def test_usa_padrao_de_suporte_minimo_do_proximo_procedimento_quando_variavel_ausente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ML_NEXT_PROCEDURE_MIN_SUPPORT", raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.next_procedure_min_support == 20
+
+
+@pytest.mark.parametrize("valor_invalido", ["0", "-1"])
+def test_rejeita_suporte_minimo_do_proximo_procedimento_zero_ou_negativo(
+    monkeypatch: pytest.MonkeyPatch, valor_invalido: str
+) -> None:
+    monkeypatch.setenv("ML_NEXT_PROCEDURE_MIN_SUPPORT", valor_invalido)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_usa_as_seis_faixas_padrao_na_ordem_declarada_quando_variavel_ausente(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
