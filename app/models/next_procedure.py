@@ -1,9 +1,12 @@
 from datetime import date
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.propensity import ClinicalAgeRestriction, PropensityEvidence
+
+# Dez anos: o produtor usa 180 dias, e um horizonte maior que isso não descreve reagendamento.
+MAX_HORIZON_DAYS = 3650
 
 
 class ProcedureTransition(ClinicalAgeRestriction):
@@ -39,7 +42,7 @@ class ProcedureSequenceSnapshot(BaseModel):
     procedure_name: str
     feature_date: date
     feature_version: str
-    horizon_days: int = Field(gt=0)
+    horizon_days: int = Field(gt=0, le=MAX_HORIZON_DAYS)
     cohort_size: int = Field(ge=0)
     band_size: int = Field(ge=0)
     next_procedures: list[ProcedureTransition]
@@ -48,9 +51,10 @@ class ProcedureSequenceSnapshot(BaseModel):
     def _reject_inconsistent_counts(self) -> Self:
         """Recusa contagem maior que o conjunto de que ela é parte.
 
-        Toda paciente da coorte de X está na base da faixa, e cada contagem de Y é parte do seu
-        conjunto. Fonte que manda o contrário daria `confidence` acima de 1 ou `lift` distorcido, e
-        o número sairia como se fosse bom.
+        Toda paciente da coorte de X está na base do mesmo recorte, e cada contagem de Y é parte do
+        seu conjunto. Fonte que manda o contrário daria `confidence` acima de 1 ou `lift`
+        distorcido, e o número sairia como se fosse bom. Os dias, pelo mesmo motivo, não passam do
+        horizonte que a própria fonte declara: Y só conta dentro dele.
         """
         if self.cohort_size > self.band_size:
             raise ValueError("cohort_size não pode ser maior que band_size.")
@@ -59,6 +63,8 @@ class ProcedureSequenceSnapshot(BaseModel):
                 raise ValueError("patients_count não pode ser maior que cohort_size.")
             if transition.band_count > self.band_size:
                 raise ValueError("band_count não pode ser maior que band_size.")
+            if transition.days_p75 > self.horizon_days:
+                raise ValueError("Os percentis de dias não podem passar de horizon_days.")
         return self
 
 
@@ -93,3 +99,46 @@ class ProcedureRules(BaseModel):
     cohort_size: int | None
     low_confidence: bool
     rules: list[NextProcedureRule]
+
+
+WindowStatus = Literal["upcoming", "open", "overdue"]
+
+
+class LastProcedure(BaseModel):
+    """O último procedimento da paciente, lido do snapshot.
+
+    `procedure_name` é nulo quando a fonte não tem agregado para ele: o nome só chega por lá.
+    """
+
+    procedure_id: str
+    procedure_name: str | None
+    days_since: int = Field(ge=0)
+
+
+class NextProcedureSuggestion(BaseModel):
+    """Um procedimento que a coorte costuma fazer depois do último da paciente, e quando."""
+
+    procedure_id: str
+    procedure_name: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    lift: float | None = Field(ge=0.0)
+    expected_from: date
+    expected_on: date
+    expected_to: date
+    window_status: WindowStatus
+    evidence: PropensityEvidence
+
+
+class PatientNextProcedure(BaseModel):
+    """As sugestões de próximo procedimento de uma paciente, com os três eixos de identidade."""
+
+    client_id: str
+    feature_date: date
+    feature_version: str
+    model_version: str
+    age_band: str | None
+    missing_age: bool
+    below_minimum_age: bool
+    low_confidence: bool
+    last_procedure: LastProcedure | None
+    suggestions: list[NextProcedureSuggestion]

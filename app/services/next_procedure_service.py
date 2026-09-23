@@ -1,26 +1,48 @@
 import logging
 import math
-from datetime import date
+import re
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Protocol
 
 from app.core.config import Settings
+from app.models.features import FeatureSnapshot
 from app.models.next_procedure import (
+    LastProcedure,
     NextProcedureRule,
+    NextProcedureSuggestion,
+    PatientNextProcedure,
     ProcedureRules,
     ProcedureSequenceSnapshot,
     ProcedureTransition,
+    WindowStatus,
 )
-from app.models.propensity import PropensityEvidence
+from app.models.propensity import MAX_PLAUSIBLE_AGE, AgeBand, PropensityEvidence
 from app.services.cohort import (
+    age_of,
+    band_containing,
     cohort_phrase,
     configured_band,
+    is_allowed_for,
+    is_below_minimum_age,
     reject_diverged_aggregate,
+    require_compatible_axes,
 )
-from app.services.feature_service import reject_future_date, require_honored_date
+from app.services.feature_service import (
+    FeatureSource,
+    reject_future_date,
+    require_honored_date,
+    require_matching_identity,
+)
 
 logger = logging.getLogger(__name__)
 
 MODEL_VERSION = "age-band-sequence-0.1.0"
+
+_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
+_COUNT_KEY = "procedure_{}_count_lifetime"
+_MAX_PLAUSIBLE_DAYS_SINCE = MAX_PLAUSIBLE_AGE * 366
 
 
 class ProcedureSequenceNotFoundError(RuntimeError):
@@ -38,6 +60,171 @@ class NextProcedureSource(Protocol):
         age_band: str | None,
         feature_date: date | None,
     ) -> ProcedureSequenceSnapshot | None: ...
+
+
+class PatientNextProcedureSource(NextProcedureSource, FeatureSource, Protocol):
+    """A rota do paciente também lê o snapshot, de onde saem a idade e o último procedimento."""
+
+
+@dataclass(frozen=True)
+class _History:
+    procedure_id: str
+    days_since: int
+    count: float
+
+
+async def get_patient_next_procedure(
+    source: PatientNextProcedureSource,
+    settings: Settings,
+    tenant_id: str,
+    client_id: str,
+    feature_date: date | None = None,
+) -> PatientNextProcedure:
+    """Sugere o que a coorte da paciente costuma fazer depois do último procedimento dela."""
+    reject_future_date(feature_date)
+    snapshot = await source.fetch_snapshot(
+        tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
+    )
+    require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
+    require_honored_date(snapshot.feature_date, feature_date)
+    age = age_of(snapshot)
+    below_minimum_age = is_below_minimum_age(age, settings.propensity_min_age)
+    band = band_containing(age, settings.age_bands)
+    last = _last_procedure_of(snapshot)
+    aggregate: ProcedureSequenceSnapshot | None = None
+    served_band: str | None = None
+    if last is not None and not below_minimum_age:
+        aggregate, served_band = await _cohort_for(
+            source,
+            settings,
+            tenant_id=tenant_id,
+            procedure_id=last.procedure_id,
+            age_band=band.label if band is not None else None,
+            feature_date=feature_date,
+        )
+    suggestions: list[NextProcedureSuggestion] = []
+    if aggregate is not None and last is not None:
+        suggestions = _suggestions_from(
+            snapshot, aggregate, settings, last=last, band=band, served_band=served_band
+        )
+    _log_identity(snapshot.feature_version, snapshot.feature_date)
+    return PatientNextProcedure(
+        client_id=snapshot.client_id,
+        feature_date=snapshot.feature_date,
+        feature_version=snapshot.feature_version,
+        model_version=MODEL_VERSION,
+        age_band=served_band,
+        missing_age=age is None,
+        below_minimum_age=below_minimum_age,
+        low_confidence=aggregate is not None and served_band is None,
+        last_procedure=None
+        if last is None
+        else LastProcedure(
+            procedure_id=last.procedure_id,
+            procedure_name=aggregate.procedure_name if aggregate is not None else None,
+            days_since=last.days_since,
+        ),
+        suggestions=suggestions,
+    )
+
+
+def _suggestions_from(
+    snapshot: FeatureSnapshot,
+    aggregate: ProcedureSequenceSnapshot,
+    settings: Settings,
+    *,
+    last: _History,
+    band: AgeBand | None,
+    served_band: str | None,
+) -> list[NextProcedureSuggestion]:
+    """Confere o agregado contra o snapshot, aplica o filtro clínico e põe as regras em datas."""
+    require_compatible_axes(
+        snapshot,
+        feature_version=aggregate.feature_version,
+        feature_date=aggregate.feature_date,
+    )
+    if settings.propensity_clinical_filter_enabled:
+        aggregate = aggregate.model_copy(
+            update={
+                "next_procedures": [
+                    item for item in aggregate.next_procedures if is_allowed_for(band, item)
+                ]
+            }
+        )
+    last_date = snapshot.feature_date - timedelta(days=last.days_since)
+    return [
+        _suggestion_for(rule, last_date=last_date, feature_date=snapshot.feature_date)
+        for rule in build_rules(
+            aggregate,
+            age_band=served_band,
+            min_support=settings.next_procedure_min_support,
+            min_disclosure_sample=settings.propensity_min_disclosure_sample,
+        )
+    ]
+
+
+def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
+    """O procedimento feito há menos dias; no empate, o mais repetido, e depois o menor id.
+
+    Só conta chave cujo trecho do meio é UUID: uma feature de nome fixo que começasse com
+    `procedure_` e terminasse no mesmo sufixo passaria por procedimento (ADR 0016). Valor ausente é
+    procedimento nunca feito. Valor não finito, negativo ou acima de uma vida inteira é corrompido:
+    fica de fora, com aviso, em vez de virar número ou de estourar a conta das datas.
+    """
+    history: list[_History] = []
+    for key, value in snapshot.values.items():
+        match = _DAYS_SINCE_LAST_KEY.fullmatch(key)
+        if match is None or value is None:
+            continue
+        if not math.isfinite(value) or not 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE:
+            logger.warning(
+                "A fonte devolveu %s fora da faixa possível: fica fora do histórico.",
+                key,
+            )
+            continue
+        procedure_id = match[1]
+        count = snapshot.values.get(_COUNT_KEY.format(procedure_id))
+        history.append(
+            _History(
+                procedure_id=procedure_id,
+                days_since=round_half_up(value),
+                count=count if count is not None and math.isfinite(count) else 0.0,
+            )
+        )
+    return min(
+        history,
+        key=lambda item: (item.days_since, -item.count, item.procedure_id),
+        default=None,
+    )
+
+
+def _suggestion_for(
+    rule: NextProcedureRule, *, last_date: date, feature_date: date
+) -> NextProcedureSuggestion:
+    """Converte os dias da regra em datas contadas do último procedimento, nunca do relógio."""
+    expected_from = last_date + timedelta(days=round_half_up(rule.days_p25))
+    expected_on = last_date + timedelta(days=round_half_up(rule.days_median))
+    expected_to = last_date + timedelta(days=round_half_up(rule.days_p75))
+    return NextProcedureSuggestion(
+        procedure_id=rule.procedure_id,
+        procedure_name=rule.procedure_name,
+        confidence=rule.confidence,
+        lift=rule.lift,
+        expected_from=expected_from,
+        expected_on=expected_on,
+        expected_to=expected_to,
+        window_status=_window_status(feature_date, expected_from, expected_to),
+        evidence=rule.evidence,
+    )
+
+
+def _window_status(feature_date: date, expected_from: date, expected_to: date) -> WindowStatus:
+    """Situa a `feature_date` na janela: antes dela, dentro, ou depois."""
+    if feature_date < expected_from:
+        return "upcoming"
+    if feature_date <= expected_to:
+        return "open"
+    return "overdue"
 
 
 async def get_procedure_rules(

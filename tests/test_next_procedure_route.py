@@ -6,7 +6,9 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_feature_store_gateway
 from app.core.config import Settings, get_settings
+from app.gateways.feature_store import ClientNotFoundError
 from app.main import app as fastapi_app
+from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot, ProcedureTransition
 
 TENANT_HEADER = {"X-Tenant-Id": "clinica-1"}
@@ -16,6 +18,9 @@ PROCEDURE_ID = "proc-1"
 AGE_BAND = "25-34"
 FEATURE_DATE = date(2026, 9, 1)
 PATH = "/api/ml/next-procedure"
+CLIENT_ID = "cliente-1"
+LAST_PROCEDURE_UUID = "11111111-1111-1111-1111-111111111111"
+CLIENT_PATH = f"{PATH}/{CLIENT_ID}"
 
 
 class FakeNextProcedureSource:
@@ -43,11 +48,12 @@ def agregado_valido(
     age_band: str | None = AGE_BAND,
     feature_date: date = FEATURE_DATE,
     cohort_size: int = 50,
+    procedure_id: str = PROCEDURE_ID,
 ) -> ProcedureSequenceSnapshot:
     return ProcedureSequenceSnapshot(
         tenant_id=tenant_id,
         age_band=age_band,
-        procedure_id=PROCEDURE_ID,
+        procedure_id=procedure_id,
         procedure_name="Peeling",
         feature_date=feature_date,
         feature_version="v1",
@@ -170,3 +176,130 @@ def test_agregado_de_outra_clinica_responde_502(client_autenticado: TestClient) 
     )
 
     assert resposta.status_code == 502
+
+
+class FakePatientNextProcedureSource:
+    """Duplo de `PatientNextProcedureSource`: snapshot fixo e agregado só pelo geral da clínica."""
+
+    def __init__(
+        self,
+        snapshot: FeatureSnapshot | None = None,
+        erro_snapshot: Exception | None = None,
+        agregados: dict[str | None, ProcedureSequenceSnapshot | None] | None = None,
+    ) -> None:
+        self._snapshot = snapshot
+        self._erro_snapshot = erro_snapshot
+        self._agregados = agregados or {}
+
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None = None
+    ) -> FeatureSnapshot:
+        if self._erro_snapshot is not None:
+            raise self._erro_snapshot
+        assert self._snapshot is not None
+        return self._snapshot
+
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        return self._agregados.get(age_band)
+
+
+def snapshot_paciente_valido(
+    *, tenant_id: str = "clinica-1", client_id: str = CLIENT_ID
+) -> FeatureSnapshot:
+    return FeatureSnapshot(
+        tenant_id=tenant_id,
+        client_id=client_id,
+        feature_date=FEATURE_DATE,
+        feature_version="v1",
+        history_days=120,
+        values={
+            f"procedure_{LAST_PROCEDURE_UUID}_days_since_last": 5.0,
+            f"procedure_{LAST_PROCEDURE_UUID}_count_lifetime": 1.0,
+            "age_band_years": 25.0,
+        },
+    )
+
+
+def sobrescreve_fonte_do_paciente(source: FakePatientNextProcedureSource) -> None:
+    fastapi_app.dependency_overrides[get_feature_store_gateway] = lambda: source
+
+
+def test_devolve_200_com_ultimo_procedimento_e_sugestoes_da_paciente(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte_do_paciente(
+        FakePatientNextProcedureSource(
+            snapshot_paciente_valido(),
+            agregados={None: agregado_valido(age_band=None, procedure_id=LAST_PROCEDURE_UUID)},
+        )
+    )
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER})
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["client_id"] == CLIENT_ID
+    assert corpo["feature_date"] == "2026-09-01"
+    assert corpo["model_version"] == "age-band-sequence-0.1.0"
+    assert corpo["last_procedure"]["procedure_id"] == LAST_PROCEDURE_UUID
+    assert corpo["last_procedure"]["days_since"] == 5
+    assert corpo["suggestions"][0]["procedure_id"] == "proc-2"
+
+
+def test_rejeita_requisicao_sem_tenant_na_rota_do_paciente(client_autenticado: TestClient) -> None:
+    sobrescreve_fonte_do_paciente(FakePatientNextProcedureSource(snapshot_paciente_valido()))
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers=AUTH_HEADER)
+
+    assert resposta.status_code == 400
+
+
+def test_cliente_sem_features_responde_404(client_autenticado: TestClient) -> None:
+    sobrescreve_fonte_do_paciente(
+        FakePatientNextProcedureSource(erro_snapshot=ClientNotFoundError("cliente sem registro"))
+    )
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER})
+
+    assert resposta.status_code == 404
+
+
+def test_dias_desde_o_ultimo_absurdamente_grande_nao_derruba_a_rota_do_paciente(
+    client_autenticado: TestClient,
+) -> None:
+    snapshot = FeatureSnapshot(
+        tenant_id="clinica-1",
+        client_id=CLIENT_ID,
+        feature_date=FEATURE_DATE,
+        feature_version="v1",
+        history_days=120,
+        values={f"procedure_{LAST_PROCEDURE_UUID}_days_since_last": 1_000_000_000.0},
+    )
+    sobrescreve_fonte_do_paciente(FakePatientNextProcedureSource(snapshot))
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER})
+
+    assert resposta.status_code == 200
+    assert resposta.json()["last_procedure"] is None
+
+
+def test_feature_date_no_futuro_na_rota_do_paciente_responde_400(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte_do_paciente(FakePatientNextProcedureSource(snapshot_paciente_valido()))
+    amanha = (date.today() + timedelta(days=1)).isoformat()
+
+    resposta = client_autenticado.get(
+        CLIENT_PATH,
+        params={"feature_date": amanha},
+        headers={**TENANT_HEADER, **AUTH_HEADER},
+    )
+
+    assert resposta.status_code == 400

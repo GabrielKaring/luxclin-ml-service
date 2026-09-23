@@ -3,7 +3,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.models.next_procedure import ProcedureSequenceSnapshot, ProcedureTransition
+from app.models.next_procedure import (
+    MAX_HORIZON_DAYS,
+    ProcedureSequenceSnapshot,
+    ProcedureTransition,
+)
 
 
 def transition_payload(**overrides: Any) -> dict[str, Any]:
@@ -97,6 +101,44 @@ def test_procedure_sequence_snapshot_recusa_horizon_days_zero_ou_negativo(
 ) -> None:
     with pytest.raises(ValidationError):
         ProcedureSequenceSnapshot.model_validate(snapshot_payload(horizon_days=horizon_days))
+
+
+def test_procedure_sequence_snapshot_recusa_horizon_days_acima_do_teto() -> None:
+    with pytest.raises(ValidationError):
+        ProcedureSequenceSnapshot.model_validate(
+            snapshot_payload(horizon_days=MAX_HORIZON_DAYS + 1)
+        )
+
+
+def test_procedure_sequence_snapshot_aceita_horizon_days_no_teto() -> None:
+    snapshot = ProcedureSequenceSnapshot.model_validate(
+        snapshot_payload(horizon_days=MAX_HORIZON_DAYS)
+    )
+
+    assert snapshot.horizon_days == MAX_HORIZON_DAYS
+
+
+def test_procedure_sequence_snapshot_recusa_days_p75_maior_que_horizon_days() -> None:
+    with pytest.raises(ValidationError):
+        ProcedureSequenceSnapshot.model_validate(
+            snapshot_payload(
+                horizon_days=180,
+                next_procedures=[
+                    transition_payload(days_p25=170.0, days_median=175.0, days_p75=181.0)
+                ],
+            )
+        )
+
+
+def test_procedure_sequence_snapshot_aceita_days_p75_igual_a_horizon_days() -> None:
+    snapshot = ProcedureSequenceSnapshot.model_validate(
+        snapshot_payload(
+            horizon_days=180,
+            next_procedures=[transition_payload(days_p25=170.0, days_median=175.0, days_p75=180.0)],
+        )
+    )
+
+    assert snapshot.next_procedures[0].days_p75 == 180.0
 
 
 def test_procedure_sequence_snapshot_aceita_cohort_size_zero_com_contagens_consistentes() -> None:

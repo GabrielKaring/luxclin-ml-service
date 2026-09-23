@@ -1,27 +1,39 @@
 import asyncio
+import json
+import math
 from datetime import date, timedelta
 from typing import Any
 
 import pytest
 
 from app.core.config import Settings
+from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot, ProcedureTransition
+from app.models.propensity import MAX_PLAUSIBLE_AGE
 from app.services.cohort import AggregateIdentityMismatchError
-from app.services.feature_service import FeatureDateNotHonoredError, FutureFeatureDateError
+from app.services.feature_service import (
+    FeatureDateNotHonoredError,
+    FutureFeatureDateError,
+    SnapshotIdentityMismatchError,
+)
 from app.services.next_procedure_service import (
     MODEL_VERSION,
     ProcedureSequenceNotFoundError,
     build_rules,
+    get_patient_next_procedure,
     get_procedure_rules,
     round_half_up,
 )
 from tests.conftest import CapturaDeLogger, ultima_linha_json
 
 TENANT = "tenant-1"
+CLIENT = "cliente-1"
 PROCEDURE_ID = "proc-1"
 AGE_BAND = "25-34"
 FEATURE_DATE = date(2026, 9, 1)
 FEATURE_VERSION = "v1"
+PROC_A = "11111111-1111-1111-1111-111111111111"
+PROC_B = "22222222-2222-2222-2222-222222222222"
 
 
 class FonteFalsa:
@@ -324,3 +336,447 @@ def test_busca_do_agregado_usa_o_tenant_id_e_o_procedure_id_pedidos() -> None:
 
     assert fonte.chamadas[0][0] == TENANT
     assert fonte.chamadas[0][1] == PROCEDURE_ID
+
+
+class FontePacienteFalsa:
+    """Duplo de `PatientNextProcedureSource`: snapshot fixo e agregado por faixa, como a fonte."""
+
+    def __init__(
+        self,
+        snapshot: FeatureSnapshot | None = None,
+        erro_snapshot: Exception | None = None,
+        agregados: dict[str | None, ProcedureSequenceSnapshot | None] | None = None,
+    ) -> None:
+        self._snapshot = snapshot
+        self._erro_snapshot = erro_snapshot
+        self._agregados = agregados or {}
+        self.chamadas_sequencias: list[tuple[str, str, str | None, date | None]] = []
+
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None = None
+    ) -> FeatureSnapshot:
+        if self._erro_snapshot is not None:
+            raise self._erro_snapshot
+        assert self._snapshot is not None
+        return self._snapshot
+
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        self.chamadas_sequencias.append((tenant_id, procedure_id, age_band, feature_date))
+        return self._agregados.get(age_band)
+
+
+def snapshot_paciente(
+    *,
+    values: dict[str, float | None] | None = None,
+    tenant_id: str = TENANT,
+    client_id: str = CLIENT,
+    feature_date: date = FEATURE_DATE,
+    feature_version: str = FEATURE_VERSION,
+) -> FeatureSnapshot:
+    return FeatureSnapshot(
+        tenant_id=tenant_id,
+        client_id=client_id,
+        feature_date=feature_date,
+        feature_version=feature_version,
+        history_days=120,
+        values=values or {},
+    )
+
+
+def obter_proximo_procedimento(
+    fonte: FontePacienteFalsa,
+    settings: Settings | None = None,
+    *,
+    tenant_id: str = TENANT,
+    client_id: str = CLIENT,
+    feature_date: date | None = None,
+) -> Any:
+    return asyncio.run(
+        get_patient_next_procedure(
+            fonte,
+            settings or Settings(),
+            tenant_id,
+            client_id,
+            feature_date=feature_date,
+        )
+    )
+
+
+def test_ultimo_procedimento_e_o_de_menor_dias_desde_a_ultima_ocorrencia() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 10.0,
+                f"procedure_{PROC_B}_days_since_last": 5.0,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == PROC_B
+    assert resultado.last_procedure.days_since == 5
+
+
+@pytest.mark.parametrize(
+    ("count_a", "count_b", "esperado"),
+    [(2.0, 5.0, PROC_B), (3.0, 3.0, PROC_A)],
+    ids=["desempata_pelo_maior_count_lifetime", "empate_total_desempata_pelo_menor_procedure_id"],
+)
+def test_empate_em_dias_since_desempata_por_count_e_depois_por_id(
+    count_a: float, count_b: float, esperado: str
+) -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 10.0,
+                f"procedure_{PROC_A}_count_lifetime": count_a,
+                f"procedure_{PROC_B}_days_since_last": 10.0,
+                f"procedure_{PROC_B}_count_lifetime": count_b,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == esperado
+
+
+def test_chave_fora_do_padrao_e_valor_invalido_sao_ignorados_como_historico() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                "procedure_mix_days_since_last": 1.0,
+                "procedure_33333333-3333-3333-3333-333333333333_days_since_last": None,
+                "procedure_44444444-4444-4444-4444-444444444444_days_since_last": math.nan,
+                "procedure_55555555-5555-5555-5555-555555555555_days_since_last": -1.0,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == PROC_A
+    assert resultado.last_procedure.days_since == 5
+
+
+@pytest.mark.parametrize(
+    ("valor", "descricao"),
+    [
+        (math.nan, "não finito"),
+        (-1.0, "negativo"),
+        (MAX_PLAUSIBLE_AGE * 366 + 1, "acima do teto plausível"),
+    ],
+    ids=["nao_finito", "negativo", "acima_do_teto_plausivel"],
+)
+def test_dias_desde_o_ultimo_fora_da_faixa_possivel_e_descartado_com_aviso_no_log(
+    valor: float, descricao: str, fabrica_logger_json_capturado: CapturaDeLogger
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    chave = f"procedure_{PROC_A}_days_since_last"
+    fonte = FontePacienteFalsa(snapshot_paciente(values={chave: valor}))
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is None
+    linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
+    avisos = [linha for linha in linhas if linha["level"] == "WARNING"]
+    assert len(avisos) == 1
+    assert chave in str(avisos[0]["message"])
+
+
+def test_dias_desde_o_ultimo_ausente_e_descartado_sem_aviso_no_log(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(values={f"procedure_{PROC_A}_days_since_last": None})
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is None
+    linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
+    assert all(linha["level"] != "WARNING" for linha in linhas)
+
+
+def test_sem_nenhuma_chave_de_historico_last_procedure_e_nulo_e_sequencias_nao_e_consultada() -> (
+    None
+):
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(values={"age_band_years": 25.0}),
+        agregados={None: agregado(age_band=None)},
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is None
+    assert resultado.suggestions == []
+    assert fonte.chamadas_sequencias == []
+
+
+def test_idade_ausente_recai_no_agregado_geral_com_low_confidence_verdadeiro() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+            }
+        ),
+        agregados={None: agregado(procedure_id=PROC_A, age_band=None, cohort_size=200)},
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.missing_age is True
+    assert resultado.age_band is None
+    assert resultado.low_confidence is True
+    assert resultado.suggestions != []
+
+
+def test_idade_abaixo_do_minimo_zera_sugestoes_sem_consultar_sequencias() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 0.0,
+            }
+        ),
+        agregados={None: agregado(procedure_id=PROC_A, age_band=None)},
+    )
+
+    resultado = obter_proximo_procedimento(fonte, Settings(propensity_min_age=18))
+
+    assert resultado.below_minimum_age is True
+    assert resultado.low_confidence is False
+    assert resultado.suggestions == []
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_name is None
+    assert fonte.chamadas_sequencias == []
+
+
+def test_geral_tambem_ausente_devolve_ultimo_procedimento_sem_nome_e_sem_sugestoes() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={},
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == PROC_A
+    assert resultado.last_procedure.days_since == 5
+    assert resultado.last_procedure.procedure_name is None
+    assert resultado.suggestions == []
+    assert resultado.age_band is None
+    assert resultado.low_confidence is False
+
+
+@pytest.mark.parametrize(
+    ("days_since", "esperado"),
+    [(5, "upcoming"), (10, "open"), (20, "open"), (25, "overdue")],
+    ids=["antes_da_janela", "borda_inicial_da_janela", "borda_final_da_janela", "depois_da_janela"],
+)
+def test_window_status_situa_a_feature_date_contra_a_janela_da_sugestao(
+    days_since: int, esperado: str
+) -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": float(days_since),
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={
+            None: agregado(
+                procedure_id=PROC_A,
+                age_band=None,
+                cohort_size=200,
+                transitions=[transicao(days_p25=10.0, days_median=15.0, days_p75=20.0)],
+            )
+        },
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.suggestions[0].window_status == esperado
+
+
+def test_datas_esperadas_sao_contadas_a_partir_do_ultimo_procedimento_e_nao_do_relogio() -> None:
+    feature_date_antiga = date(2020, 1, 1)
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            feature_date=feature_date_antiga,
+            values={
+                f"procedure_{PROC_A}_days_since_last": 100.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            },
+        ),
+        agregados={
+            None: agregado(
+                procedure_id=PROC_A,
+                age_band=None,
+                cohort_size=200,
+                feature_date=feature_date_antiga,
+                transitions=[transicao(days_p25=30.5, days_median=45.5, days_p75=60.5)],
+            )
+        },
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    ultimo = feature_date_antiga - timedelta(days=100)
+    sugestao = resultado.suggestions[0]
+    assert sugestao.expected_from == ultimo + timedelta(days=31)
+    assert sugestao.expected_on == ultimo + timedelta(days=46)
+    assert sugestao.expected_to == ultimo + timedelta(days=61)
+
+
+def test_faixa_servida_com_sucesso_preenche_age_band_e_zera_low_confidence() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={AGE_BAND: agregado(procedure_id=PROC_A, age_band=AGE_BAND, cohort_size=200)},
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.age_band == AGE_BAND
+    assert resultado.low_confidence is False
+    assert resultado.suggestions != []
+
+
+@pytest.mark.parametrize(
+    ("filtro_ligado", "esperado"),
+    [(True, False), (False, True)],
+    ids=["filtro_ligado_remove_sugestao_fora_da_faixa", "filtro_desligado_mantem_a_sugestao"],
+)
+def test_filtro_clinico_so_remove_sugestao_fora_da_faixa_quando_ligado(
+    filtro_ligado: bool, esperado: bool
+) -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={
+            AGE_BAND: agregado(
+                procedure_id=PROC_A,
+                age_band=AGE_BAND,
+                cohort_size=200,
+                transitions=[
+                    transicao(procedure_id="proc-permitido", min_age=0, max_age=None),
+                    transicao(procedure_id="proc-proibido", min_age=45, max_age=None),
+                ],
+            )
+        },
+    )
+
+    resultado = obter_proximo_procedimento(
+        fonte, Settings(propensity_clinical_filter_enabled=filtro_ligado)
+    )
+
+    procedimentos = [item.procedure_id for item in resultado.suggestions]
+    assert "proc-permitido" in procedimentos
+    assert ("proc-proibido" in procedimentos) is esperado
+
+
+def test_data_do_snapshot_posterior_ao_pedido_e_recusada_na_rota_do_paciente() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(feature_date=FEATURE_DATE, values={"age_band_years": 25.0})
+    )
+
+    with pytest.raises(FeatureDateNotHonoredError):
+        obter_proximo_procedimento(fonte, feature_date=FEATURE_DATE - timedelta(days=1))
+
+
+@pytest.mark.parametrize(
+    "agregado_divergente",
+    [
+        agregado(age_band=None, feature_version="outra-versao"),
+        agregado(age_band=None, feature_date=FEATURE_DATE + timedelta(days=1)),
+    ],
+    ids=["feature_version_diferente_da_do_snapshot", "feature_date_posterior_a_do_snapshot"],
+)
+def test_agregado_incompativel_com_o_snapshot_e_recusado(
+    agregado_divergente: ProcedureSequenceSnapshot,
+) -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={None: agregado_divergente.model_copy(update={"procedure_id": PROC_A})},
+    )
+
+    with pytest.raises(AggregateIdentityMismatchError):
+        obter_proximo_procedimento(fonte)
+
+
+def test_identidade_do_snapshot_divergente_e_recusada_antes_de_buscar_sequencias() -> None:
+    fonte = FontePacienteFalsa(snapshot_paciente(tenant_id="outra-clinica"))
+
+    with pytest.raises(SnapshotIdentityMismatchError):
+        obter_proximo_procedimento(fonte)
+
+    assert fonte.chamadas_sequencias == []
+
+
+def test_log_do_proximo_procedimento_registra_os_tres_eixos_sem_client_id_nem_tenant(
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    _, stream = fabrica_logger_json_capturado("app.services.next_procedure_service")
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 5.0,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            },
+            client_id="cliente-super-secreto",
+        ),
+        agregados={None: agregado(procedure_id=PROC_A, age_band=None)},
+    )
+
+    obter_proximo_procedimento(fonte, client_id="cliente-super-secreto")
+
+    mensagem = str(ultima_linha_json(stream.getvalue())["message"])
+    assert MODEL_VERSION in mensagem
+    assert FEATURE_VERSION in mensagem
+    assert FEATURE_DATE.isoformat() in mensagem
+    assert "cliente-super-secreto" not in mensagem
+    assert TENANT not in mensagem

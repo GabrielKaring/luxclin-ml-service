@@ -8,8 +8,13 @@ from app.api.error_translation import translate_domain_errors
 from app.core.config import Settings, get_settings
 from app.core.security import require_service_token
 from app.core.tenancy import require_tenant_id
-from app.models.next_procedure import ProcedureRules
-from app.services.next_procedure_service import NextProcedureSource, get_procedure_rules
+from app.models.next_procedure import PatientNextProcedure, ProcedureRules
+from app.services.next_procedure_service import (
+    NextProcedureSource,
+    PatientNextProcedureSource,
+    get_patient_next_procedure,
+    get_procedure_rules,
+)
 
 router = APIRouter(
     prefix="/api/ml",
@@ -40,6 +45,22 @@ PROCEDURE_RULES_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_504_GATEWAY_TIMEOUT: {"description": "Feature store excedeu o tempo de espera."},
 }
 
+PATIENT_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = PROCEDURE_RULES_ERROR_RESPONSES | {
+    status.HTTP_400_BAD_REQUEST: {
+        "description": (
+            "Header `X-Tenant-Id` ausente, identificador fora de forma, "
+            "ou `feature_date` posterior a hoje."
+        )
+    },
+    status.HTTP_404_NOT_FOUND: {"description": "Cliente sem features nesta clínica."},
+    status.HTTP_502_BAD_GATEWAY: {
+        "description": (
+            "Feature store falhou, respondeu fora do contrato, ignorou a data de corte pedida, "
+            "ou devolveu snapshot ou sequências que não correspondem ao pedido ou ao snapshot."
+        )
+    },
+}
+
 
 @router.get(
     "/next-procedure",
@@ -64,5 +85,30 @@ async def read_procedure_rules(
             tenant_id=tenant_id,
             procedure_id=procedure_id,
             age_band=age_band,
+            feature_date=feature_date,
+        )
+
+
+@router.get(
+    "/next-procedure/{client_id}",
+    response_model=PatientNextProcedure,
+    responses=PATIENT_ERROR_RESPONSES,
+)
+async def read_patient_next_procedure(
+    client_id: str,
+    tenant_id: Annotated[str, Depends(require_tenant_id)],
+    source: Annotated[PatientNextProcedureSource, Depends(get_feature_store_gateway)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    feature_date: Annotated[
+        date | None,
+        Query(description="Data de corte do snapshot. Omitida, devolve o vigente."),
+    ] = None,
+) -> PatientNextProcedure:
+    with translate_domain_errors():
+        return await get_patient_next_procedure(
+            source=source,
+            settings=settings,
+            tenant_id=tenant_id,
+            client_id=client_id,
             feature_date=feature_date,
         )
