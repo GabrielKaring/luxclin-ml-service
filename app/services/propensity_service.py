@@ -1,12 +1,9 @@
 import logging
-import math
 from datetime import date
 from typing import Protocol
 
 from app.core.config import Settings
-from app.models.features import FeatureSnapshot
 from app.models.propensity import (
-    MAX_PLAUSIBLE_AGE,
     AgeBand,
     AgeBandPropensity,
     AgeBandPropensitySnapshot,
@@ -14,6 +11,16 @@ from app.models.propensity import (
     ProcedurePropensity,
     ProcedureShare,
     PropensityEvidence,
+)
+from app.services.cohort import (
+    age_of,
+    band_containing,
+    cohort_phrase,
+    configured_band,
+    is_allowed_for,
+    is_below_minimum_age,
+    reject_diverged_aggregate,
+    require_compatible_axes,
 )
 from app.services.feature_service import (
     FeatureSource,
@@ -25,15 +32,6 @@ from app.services.feature_service import (
 logger = logging.getLogger(__name__)
 
 MODEL_VERSION = "age-band-popularity-0.1.0"
-AGE_FEATURE = "age_years"
-
-
-class AggregateIdentityMismatchError(RuntimeError):
-    """A fonte devolveu agregado de outra clínica, de outra faixa ou de outra versão."""
-
-
-class UnknownAgeBandError(RuntimeError):
-    """A faixa pedida não está entre as configuradas em `ML_AGE_BANDS`."""
 
 
 class AgeBandAggregateNotFoundError(RuntimeError):
@@ -62,9 +60,9 @@ async def get_patient_propensity(
     )
     require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
     require_honored_date(snapshot.feature_date, feature_date)
-    age = _age_of(snapshot)
-    below_minimum_age = _is_below_minimum_age(age, settings.propensity_min_age)
-    band = _band_containing(age, settings.age_bands)
+    age = age_of(snapshot)
+    below_minimum_age = is_below_minimum_age(age, settings.propensity_min_age)
+    band = band_containing(age, settings.age_bands)
     aggregate: AgeBandPropensitySnapshot | None = None
     served_band: str | None = None
     if not below_minimum_age:
@@ -73,9 +71,16 @@ async def get_patient_propensity(
         )
     recommendations: list[ProcedurePropensity] = []
     if aggregate is not None:
-        _require_compatible_axes(snapshot, aggregate)
+        require_compatible_axes(
+            snapshot,
+            feature_version=aggregate.feature_version,
+            feature_date=aggregate.feature_date,
+        )
+        procedures = aggregate.procedures
+        if settings.propensity_clinical_filter_enabled:
+            procedures = [item for item in procedures if is_allowed_for(band, item)]
         recommendations = rank_procedures(
-            aggregate.procedures,
+            procedures,
             age_band=served_band,
             sample_size=aggregate.sample_size,
             min_disclosure_sample=settings.propensity_min_disclosure_sample,
@@ -103,7 +108,7 @@ async def get_age_band_propensity(
 ) -> AgeBandPropensity:
     """Ranqueia os procedimentos de uma faixa etária na clínica, sem recorte por paciente."""
     reject_future_date(feature_date)
-    band = _configured_band(age_band, settings.age_bands)
+    band = configured_band(age_band, settings.age_bands)
     aggregate = await _fetch(
         source, tenant_id=tenant_id, age_band=band.label, feature_date=feature_date
     )
@@ -124,14 +129,6 @@ async def get_age_band_propensity(
             min_disclosure_sample=settings.propensity_min_disclosure_sample,
         ),
     )
-
-
-def _configured_band(age_band: str, bands: list[AgeBand]) -> AgeBand:
-    """Aceita só rótulo configurado: faixa livre viraria consulta que a fonte nunca conheceu."""
-    match = next((band for band in bands if band.label == age_band), None)
-    if match is None:
-        raise UnknownAgeBandError("Faixa etária não configurada neste serviço.")
-    return match
 
 
 def rank_procedures(
@@ -171,18 +168,9 @@ def _evidence_for(
         sample_size=sample_size,
         summary=(
             f"{share_percent:.1f}% das {sample_size} pacientes "
-            f"{_cohort_phrase(age_band)} nesta clínica realizaram {procedure.procedure_name}."
+            f"{cohort_phrase(age_band)} nesta clínica realizaram {procedure.procedure_name}."
         ),
     )
-
-
-def _cohort_phrase(age_band: str | None) -> str:
-    """Lê o rótulo em voz de frase: a faixa aberta `65+` não cabe num "de 65+ anos"."""
-    if age_band is None:
-        return "atendidas"
-    if age_band.endswith("+"):
-        return f"de {age_band.removesuffix('+')} anos ou mais"
-    return f"de {age_band} anos"
 
 
 async def _aggregate_for(
@@ -218,57 +206,11 @@ async def _fetch(
     return aggregate
 
 
-def _age_of(snapshot: FeatureSnapshot) -> float | None:
-    """Lê a idade do snapshot, e não do vetor, que descarta os valores com histórico curto."""
-    if AGE_FEATURE not in snapshot.values:
-        logger.warning(
-            "A fonte não expõe a feature %s: sem ela toda recomendação cai no geral da clínica.",
-            AGE_FEATURE,
-        )
-        return None
-    return snapshot.values[AGE_FEATURE]
-
-
-def _is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
-    """Idade abaixo do mínimo não recebe recomendação, e valor corrompido erra para o lado seguro.
-
-    A parte que depende de saber quais procedimentos são restritos a adultos não tem fonte neste
-    serviço. Enquanto não tiver, a guarda é grossa: ninguém abaixo do mínimo recebe lista nenhuma.
-
-    Idade negativa é corrompida e barra, por ser menor que o mínimo. Idade ausente ou `NaN` não
-    barra, porque não dá para afirmar que é menor; acima do plausível também não, e as duas caem no
-    agregado geral por não casarem faixa. A assimetria é deliberada: barrar é o erro barato, servir
-    procedimento adulto a uma criança é o caro.
-    """
-    return age is not None and math.isfinite(age) and age < minimum_age
-
-
-def _band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
-    """Casa a idade em anos inteiros, porque as faixas são contíguas em inteiros, não em reais."""
-    if age is None:
-        return None
-    if not math.isfinite(age) or not 0 <= age <= MAX_PLAUSIBLE_AGE:
-        logger.warning(
-            "A fonte devolveu %s fora da faixa possível: a recomendação cai no geral da clínica.",
-            AGE_FEATURE,
-        )
-        return None
-    years = int(age)
-    return next(
-        (
-            band
-            for band in bands
-            if band.min_age <= years and (band.max_age is None or years <= band.max_age)
-        ),
-        None,
-    )
-
-
 def _require_matching_aggregate(
     aggregate: AgeBandPropensitySnapshot, *, tenant_id: str, age_band: str | None
 ) -> None:
     """Confere que o agregado recebido é da clínica e do recorte que foram pedidos."""
-    _reject_if_diverged(
+    reject_diverged_aggregate(
         [
             field
             for field, requested, received in (
@@ -278,34 +220,6 @@ def _require_matching_aggregate(
             if requested != received
         ]
     )
-
-
-def _require_compatible_axes(
-    snapshot: FeatureSnapshot, aggregate: AgeBandPropensitySnapshot
-) -> None:
-    """Recusa agregado de outra definição, ou posterior ao snapshot, que seria dado do futuro.
-
-    A data servida é a do snapshot, a mais nova das duas: é ela que este teto prova ser o limite
-    do que entrou no resultado, e é com ela que um replay devolve os mesmos dois insumos. O teto
-    também dispensa conferir o corte pedido no agregado, que o snapshot já respeita.
-    """
-    diverged: list[str] = []
-    if snapshot.feature_version != aggregate.feature_version:
-        diverged.append("feature_version")
-    if aggregate.feature_date > snapshot.feature_date:
-        diverged.append("feature_date")
-    _reject_if_diverged(diverged)
-
-
-def _reject_if_diverged(diverged: list[str]) -> None:
-    """Recusa nomeando o eixo que divergiu, sem escrever o valor que veio da fonte."""
-    if diverged:
-        logger.warning(
-            "A fonte devolveu agregado que não corresponde ao pedido: %s.", ", ".join(diverged)
-        )
-        raise AggregateIdentityMismatchError(
-            "A fonte devolveu agregado que não corresponde ao pedido."
-        )
 
 
 def _log_identity(feature_version: str, feature_date: date) -> None:

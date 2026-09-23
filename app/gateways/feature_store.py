@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.models.features import FeatureSnapshot
+from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AGE_BAND_PATTERN, AgeBandPropensitySnapshot
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,25 @@ class HttpFeatureStoreGateway:
             return None
         return self._to_model(response, AgeBandPropensitySnapshot)
 
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        _require_identifier(tenant_id, "tenant_id")
+        _require_identifier(procedure_id, "procedure_id")
+        params = self._params(feature_date) | {"procedure_id": procedure_id}
+        if age_band is not None:
+            _require_age_band(age_band)
+            params |= {"age_band": age_band}
+        response = await self._request(self._sequences_url(), self._headers(tenant_id), params)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return None
+        return self._to_model(response, ProcedureSequenceSnapshot)
+
     async def _request(
         self, url: str, headers: dict[str, str], params: dict[str, str]
     ) -> httpx.Response:
@@ -117,6 +137,10 @@ class HttpFeatureStoreGateway:
     def _propensity_url(self) -> str:
         base = self._settings.feature_store_url.rstrip("/")
         return f"{base}/procedure-propensity"
+
+    def _sequences_url(self) -> str:
+        base = self._settings.feature_store_url.rstrip("/")
+        return f"{base}/procedure-sequences"
 
     def _params(self, feature_date: date | None) -> dict[str, str]:
         if feature_date is None:

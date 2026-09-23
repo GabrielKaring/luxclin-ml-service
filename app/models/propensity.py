@@ -69,7 +69,25 @@ class AgeBandPropensity(BaseModel):
     recommendations: list[ProcedurePropensity]
 
 
-class ProcedureShare(BaseModel):
+class ClinicalAgeRestriction(BaseModel):
+    """As idades em que um procedimento do catálogo pode ser recomendado.
+
+    A semântica é a do cadastro do Laravel: `min_age` nulo é restrição não declarada, e `max_age`
+    nulo com `min_age` preenchido é mínima sem teto.
+    """
+
+    min_age: int | None = Field(default=None, ge=0)
+    max_age: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _reject_inverted_bounds(self) -> Self:
+        """Recusa restrição invertida, que não permitiria idade alguma e passaria como boa."""
+        if self.min_age is not None and self.max_age is not None and self.max_age < self.min_age:
+            raise ValueError("max_age não pode ser menor que min_age.")
+        return self
+
+
+class ProcedureShare(ClinicalAgeRestriction):
     """A fração dos pacientes de uma faixa que realizou o procedimento na clínica."""
 
     procedure_id: str

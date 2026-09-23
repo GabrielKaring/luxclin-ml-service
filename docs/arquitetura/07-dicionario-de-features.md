@@ -43,8 +43,9 @@ e recusa o resto antes de qualquer chamada HTTP, o que a rota traduz em `400`. A
 [`0005`](../adr/0005-rastreabilidade-de-modelo.md). O terceiro, `model_version`, passou a existir com
 a propensão por faixa etária: `app/services/propensity_service.py` declara
 `MODEL_VERSION = "age-band-popularity-0.1.0"`, o baseline de popularidade que serve as duas rotas de
-propensão enquanto não houver modelo treinado. O vetor de features não o carrega, porque ele
-identifica a inferência, não o dado de entrada.
+propensão enquanto não houver modelo treinado, e `app/services/next_procedure_service.py` declara
+`MODEL_VERSION = "age-band-sequence-0.1.0"`, a regra de associação do próximo procedimento. O vetor
+de features não o carrega, porque ele identifica a inferência, não o dado de entrada.
 
 ## A janela mínima de histórico
 
@@ -91,13 +92,50 @@ são sempre numéricas quando a materialização funciona.
 A lista é **cópia manual** do produtor, e esse é o acoplamento que ela carrega. Ela não depende de
 `feature_version`, e nada neste serviço percebe se `alwaysFilled()` mudar do lado Laravel: uma
 feature nova ali fica fora da conta aqui, e uma removida passa a contar como sempre ausente e
-derruba a fração em todo cliente. É também uma exceção ao conjunto aberto descrito acima, como o
-`AGE_FEATURE` de `app/services/propensity_service.py`: renomear uma dessas cinco do lado Laravel
-exige mudança aqui, no mesmo movimento.
+derruba a fração em todo cliente. É também uma exceção ao conjunto aberto descrito acima, como as
+chaves da seção seguinte: renomear uma dessas cinco do lado Laravel exige mudança aqui, no mesmo
+movimento.
 
 A linha **não nomeia** a feature que veio nula, e a omissão é deliberada: nome de feature isolado é
 esquema, mas "esta veio nula para este cliente" é propriedade da paciente, correlacionável ao
 `client_id` pelo `request_id`. O motivo inteiro está em [05-lgpd-e-logs.md](05-lgpd-e-logs.md).
+
+## As chaves que este serviço nomeia
+
+O conjunto aberto tem exceções: chaves cujo nome está escrito no código deste serviço, e que por isso
+quebram em silêncio se mudarem do lado Laravel. Além das cinco de completude, acima, são estas:
+
+| Chave | Quem lê | O que o valor significa |
+|---|---|---|
+| `age_band_years` | `AGE_FEATURE`, em [`cohort.py`](../../app/services/cohort.py) | O **limite inferior** da faixa etária da paciente na `feature_date` — 0 para menor de idade, 18, 25, 35, 45, 55 ou 65 —, e não a idade em anos |
+| `procedure_<uuid>_days_since_last` | `_last_procedure_of`, em [`next_procedure_service.py`](../../app/services/next_procedure_service.py) | Dias entre a última ocorrência daquele procedimento e a `feature_date`; ausente ou nulo para procedimento que a paciente nunca fez |
+| `procedure_<uuid>_count_lifetime` | `_last_procedure_of`, só no desempate | Quantas vezes a paciente fez aquele procedimento até a `feature_date` |
+
+A propensão e o próximo procedimento casam esse limite com `ML_AGE_BANDS` e o comparam com
+`ML_PROPENSITY_MIN_AGE` como se fosse a idade. Os dois efeitos disso estão no
+[`README.md`](../../README.md): casar é exato enquanto todo limite inferior configurado for também
+limite da fonte, e a idade mínima erra para o lado seguro.
+
+O significado do valor muda com a `feature_version` da fonte, e este serviço não confere qual veio
+antes de ler a idade. Na `v1` do produtor a mesma chave carregava o decênio (`floor(idade/10)*10`);
+lido como limite de faixa, um snapshot `v1` segmentaria errado — uma paciente de 29 anos, com valor
+20, cairia em `18-24` —, sem nunca deixar menor de idade passar, porque o decênio abaixo de 18 é 0
+ou 10. A única conferência de versão que existe é `require_compatible_axes`, que recusa snapshot e
+agregado de `feature_version` diferentes: um snapshot `v1` com agregado `v2` dá erro em vez de
+segmentar errado. A segmentação errada exige as duas pontas em `v1`, e a guarda de idade mínima
+roda antes dessa conferência. Do lado do produtor há só a instrução de rematerializar o histórico
+`v1`, num comentário de `config/ml.php` no `luxclin-backend`, não um mecanismo.
+
+As chaves esparsas `procedure_<uuid>_days_since_last` e `procedure_<uuid>_count_lifetime` têm o
+formato decidido na emenda do ADR
+[`0016`](../adr/0016-contrato-do-historico-no-vetor-de-propensao.md). Só a rota de próximo
+procedimento as lê, para achar o último procedimento da paciente: o de menos dias, com empate
+decidido pela contagem maior e depois pelo menor `procedure_id`, pelo item 5 do ADR
+[`0020`](../adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O trecho do meio precisa ser
+UUID, para que uma feature de nome fixo com o mesmo prefixo e sufixo não passe por procedimento.
+Valor de dias não finito, negativo ou acima de uma vida inteira fica de fora, com aviso no log. A
+propensão não as lê, e o score dela segue sem histórico. No vetor, elas atravessam como qualquer
+outra chave, e só ficam de fora da completude.
 
 ## A tabela que ainda não existe
 

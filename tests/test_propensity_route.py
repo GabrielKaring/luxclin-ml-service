@@ -73,9 +73,11 @@ def snapshot_valido(
     client_id: str = CLIENT_ID,
     feature_date: date = FEATURE_DATE,
     feature_version: str = "v1",
-    age_years: float | None = 30.0,
+    age_band_years: float | None = 25.0,
 ) -> FeatureSnapshot:
-    values: dict[str, float | None] = {} if age_years is None else {"age_years": age_years}
+    values: dict[str, float | None] = (
+        {} if age_band_years is None else {"age_band_years": age_band_years}
+    )
     return FeatureSnapshot(
         tenant_id=tenant_id,
         client_id=client_id,
@@ -125,6 +127,16 @@ def sobrescreve_fonte(source: FakePropensitySource) -> None:
     fastapi_app.dependency_overrides[get_feature_store_gateway] = lambda: source
 
 
+@pytest.fixture
+def client_com_filtro_clinico_ligado() -> Iterator[TestClient]:
+    fastapi_app.dependency_overrides[get_settings] = lambda: Settings(
+        service_token=[SERVICE_TOKEN], propensity_clinical_filter_enabled=True
+    )
+    with TestClient(fastapi_app) as client:
+        yield client
+    fastapi_app.dependency_overrides.clear()
+
+
 def test_devolve_200_com_os_tres_eixos_de_identidade_faixa_etaria_e_evidencia(
     client_autenticado: TestClient,
 ) -> None:
@@ -154,6 +166,60 @@ def test_devolve_200_com_os_tres_eixos_de_identidade_faixa_etaria_e_evidencia(
             },
         }
     ]
+
+
+def test_flag_de_filtro_clinico_ligada_remove_da_resposta_procedimento_sem_restricao_declarada(
+    client_com_filtro_clinico_ligado: TestClient,
+) -> None:
+    sobrescreve_fonte(
+        FakePropensitySource(snapshot=snapshot_valido(), band_aggregate=agregado_valido())
+    )
+
+    resposta = client_com_filtro_clinico_ligado.get(
+        PATIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json()["recommendations"] == []
+
+
+def test_flag_de_filtro_clinico_ligada_mantem_apenas_procedimento_com_faixa_compativel(
+    client_com_filtro_clinico_ligado: TestClient,
+) -> None:
+    agregado = AgeBandPropensitySnapshot(
+        tenant_id="clinica-1",
+        age_band=AGE_BAND,
+        feature_date=FEATURE_DATE,
+        feature_version="v1",
+        sample_size=30,
+        procedures=[
+            ProcedureShare(
+                procedure_id="proc-compativel",
+                procedure_name="Peeling",
+                share=0.5,
+                min_age=18,
+                max_age=40,
+            ),
+            ProcedureShare(
+                procedure_id="proc-sem-restricao-declarada",
+                procedure_name="Botox",
+                share=0.8,
+                min_age=None,
+            ),
+        ],
+    )
+    sobrescreve_fonte(FakePropensitySource(snapshot=snapshot_valido(), band_aggregate=agregado))
+
+    resposta = client_com_filtro_clinico_ligado.get(
+        PATIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    procedimentos_devolvidos = [item["procedure_id"] for item in corpo["recommendations"]]
+    assert procedimentos_devolvidos == ["proc-compativel"]
+    assert "min_age" not in corpo["recommendations"][0]
+    assert "max_age" not in corpo["recommendations"][0]
 
 
 def test_rejeita_requisicao_sem_tenant(client_autenticado: TestClient) -> None:
@@ -255,7 +321,7 @@ def test_tenant_id_recebido_no_header_e_o_que_chega_ao_duplo(
     tenant = "clinica-especifica-42"
     sobrescreve_fonte(
         FakePropensitySource(
-            snapshot=snapshot_valido(tenant_id=tenant, age_years=None),
+            snapshot=snapshot_valido(tenant_id=tenant, age_band_years=None),
             baseline_aggregate=agregado_valido(tenant_id=tenant, age_band=None),
         )
     )
@@ -273,7 +339,7 @@ def test_tenant_id_recebido_no_header_e_o_que_chega_ao_duplo(
 def test_recaida_no_geral_usa_frase_atendidas_no_summary(client_autenticado: TestClient) -> None:
     sobrescreve_fonte(
         FakePropensitySource(
-            snapshot=snapshot_valido(age_years=None),
+            snapshot=snapshot_valido(age_band_years=None),
             baseline_aggregate=agregado_valido(age_band=None),
         )
     )
@@ -290,7 +356,7 @@ def test_abaixo_da_idade_minima_devolve_below_minimum_age_sem_consultar_agregado
 ) -> None:
     sobrescreve_fonte(
         FakePropensitySource(
-            snapshot=snapshot_valido(age_years=10.0), band_aggregate=agregado_valido()
+            snapshot=snapshot_valido(age_band_years=0.0), band_aggregate=agregado_valido()
         )
     )
 

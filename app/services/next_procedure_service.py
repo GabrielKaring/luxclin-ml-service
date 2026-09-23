@@ -1,0 +1,449 @@
+import logging
+import math
+import re
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Protocol
+
+from app.core.config import Settings
+from app.models.features import FeatureSnapshot
+from app.models.next_procedure import (
+    LastProcedure,
+    NextProcedureRule,
+    NextProcedureSuggestion,
+    PatientNextProcedure,
+    ProcedureRules,
+    ProcedureSequenceSnapshot,
+    ProcedureTransition,
+    WindowStatus,
+)
+from app.models.propensity import MAX_PLAUSIBLE_AGE, AgeBand, PropensityEvidence
+from app.services.cohort import (
+    age_of,
+    band_containing,
+    cohort_phrase,
+    configured_band,
+    is_allowed_for,
+    is_below_minimum_age,
+    reject_diverged_aggregate,
+    require_compatible_axes,
+)
+from app.services.feature_service import (
+    FeatureSource,
+    reject_future_date,
+    require_honored_date,
+    require_matching_identity,
+)
+
+logger = logging.getLogger(__name__)
+
+MODEL_VERSION = "age-band-sequence-0.1.0"
+
+_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
+_COUNT_KEY = "procedure_{}_count_lifetime"
+_MAX_PLAUSIBLE_DAYS_SINCE = MAX_PLAUSIBLE_AGE * 366
+
+
+class ProcedureSequenceNotFoundError(RuntimeError):
+    """A clínica não tem sequência para o procedimento, nem na faixa nem no geral."""
+
+
+class NextProcedureSource(Protocol):
+    """O que esta camada precisa da fonte para montar as sequências de um procedimento."""
+
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None: ...
+
+
+class PatientNextProcedureSource(NextProcedureSource, FeatureSource, Protocol):
+    """A rota do paciente também lê o snapshot, de onde saem a idade e o último procedimento."""
+
+
+@dataclass(frozen=True)
+class _History:
+    procedure_id: str
+    raw_days_since: float
+    count: float
+
+    @property
+    def days_since(self) -> int:
+        return round_half_up(self.raw_days_since)
+
+
+async def get_patient_next_procedure(
+    source: PatientNextProcedureSource,
+    settings: Settings,
+    tenant_id: str,
+    client_id: str,
+    feature_date: date | None = None,
+) -> PatientNextProcedure:
+    """Sugere o que a coorte da paciente costuma fazer depois do último procedimento dela."""
+    reject_future_date(feature_date)
+    snapshot = await source.fetch_snapshot(
+        tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
+    )
+    require_matching_identity(snapshot, tenant_id=tenant_id, client_id=client_id)
+    require_honored_date(snapshot.feature_date, feature_date)
+    age = age_of(snapshot)
+    below_minimum_age = is_below_minimum_age(age, settings.propensity_min_age)
+    band = band_containing(age, settings.age_bands)
+    last = _last_procedure_of(snapshot)
+    aggregate: ProcedureSequenceSnapshot | None = None
+    served_band: str | None = None
+    if last is not None and not below_minimum_age:
+        aggregate, served_band = await _cohort_for(
+            source,
+            settings,
+            tenant_id=tenant_id,
+            procedure_id=last.procedure_id,
+            age_band=band.label if band is not None else None,
+            feature_date=feature_date,
+        )
+    suggestions: list[NextProcedureSuggestion] = []
+    if aggregate is not None and last is not None:
+        suggestions = _suggestions_from(
+            snapshot, aggregate, settings, last=last, band=band, served_band=served_band
+        )
+    _log_identity(snapshot.feature_version, snapshot.feature_date)
+    return PatientNextProcedure(
+        client_id=snapshot.client_id,
+        feature_date=snapshot.feature_date,
+        feature_version=snapshot.feature_version,
+        model_version=MODEL_VERSION,
+        age_band=served_band,
+        missing_age=age is None,
+        below_minimum_age=below_minimum_age,
+        low_confidence=aggregate is not None and served_band is None,
+        last_procedure=None
+        if last is None
+        else LastProcedure(
+            procedure_id=last.procedure_id,
+            procedure_name=aggregate.procedure_name if aggregate is not None else None,
+            days_since=last.days_since,
+        ),
+        suggestions=suggestions,
+    )
+
+
+def _suggestions_from(
+    snapshot: FeatureSnapshot,
+    aggregate: ProcedureSequenceSnapshot,
+    settings: Settings,
+    *,
+    last: _History,
+    band: AgeBand | None,
+    served_band: str | None,
+) -> list[NextProcedureSuggestion]:
+    """Confere o agregado contra o snapshot, aplica o filtro clínico e põe as regras em datas."""
+    require_compatible_axes(
+        snapshot,
+        feature_version=aggregate.feature_version,
+        feature_date=aggregate.feature_date,
+    )
+    if settings.propensity_clinical_filter_enabled:
+        aggregate = aggregate.model_copy(
+            update={
+                "next_procedures": [
+                    item for item in aggregate.next_procedures if is_allowed_for(band, item)
+                ]
+            }
+        )
+    last_date = snapshot.feature_date - timedelta(days=last.days_since)
+    return [
+        _suggestion_for(rule, last_date=last_date, feature_date=snapshot.feature_date)
+        for rule in build_rules(
+            aggregate,
+            age_band=served_band,
+            min_support=settings.next_procedure_min_support,
+            min_disclosure_sample=settings.propensity_min_disclosure_sample,
+        )
+    ]
+
+
+def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
+    """O procedimento feito há menos dias; no empate, o mais repetido, e depois o menor id.
+
+    Só conta chave cujo trecho do meio é UUID: uma feature de nome fixo que começasse com
+    `procedure_` e terminasse no mesmo sufixo passaria por procedimento (ADR 0016). Valor ausente é
+    procedimento nunca feito. Valor não finito, negativo ou acima de uma vida inteira é corrompido:
+    fica de fora, com aviso, em vez de virar número ou de estourar a conta das datas. O aviso conta
+    os descartes e não nomeia a chave: ela carrega o procedimento, e só existe para quem o fez.
+    """
+    history: list[_History] = []
+    discarded = 0
+    for key, value in snapshot.values.items():
+        match = _DAYS_SINCE_LAST_KEY.fullmatch(key)
+        if match is None or value is None:
+            continue
+        if not math.isfinite(value) or not 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE:
+            discarded += 1
+            continue
+        procedure_id = match[1]
+        count = snapshot.values.get(_COUNT_KEY.format(procedure_id))
+        history.append(
+            _History(
+                procedure_id=procedure_id,
+                raw_days_since=value,
+                count=count if count is not None and math.isfinite(count) else 0.0,
+            )
+        )
+    if discarded:
+        logger.warning(
+            "A fonte devolveu %d valor(es) de dias desde o último procedimento fora da faixa "
+            "possível: ficam fora do histórico.",
+            discarded,
+        )
+    return min(
+        history,
+        key=lambda item: (item.raw_days_since, -item.count, item.procedure_id),
+        default=None,
+    )
+
+
+def _suggestion_for(
+    rule: NextProcedureRule, *, last_date: date, feature_date: date
+) -> NextProcedureSuggestion:
+    """Converte os dias da regra em datas contadas do último procedimento, nunca do relógio."""
+    expected_from = last_date + timedelta(days=round_half_up(rule.days_p25))
+    expected_on = last_date + timedelta(days=round_half_up(rule.days_median))
+    expected_to = last_date + timedelta(days=round_half_up(rule.days_p75))
+    return NextProcedureSuggestion(
+        procedure_id=rule.procedure_id,
+        procedure_name=rule.procedure_name,
+        confidence=rule.confidence,
+        lift=rule.lift,
+        expected_from=expected_from,
+        expected_on=expected_on,
+        expected_to=expected_to,
+        window_status=_window_status(feature_date, expected_from, expected_to),
+        evidence=rule.evidence,
+    )
+
+
+def _window_status(feature_date: date, expected_from: date, expected_to: date) -> WindowStatus:
+    """Situa a `feature_date` na janela: antes dela, dentro, ou depois."""
+    if feature_date < expected_from:
+        return "upcoming"
+    if feature_date <= expected_to:
+        return "open"
+    return "overdue"
+
+
+async def get_procedure_rules(
+    source: NextProcedureSource,
+    settings: Settings,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str,
+    feature_date: date | None = None,
+) -> ProcedureRules:
+    """Devolve o que as pacientes da faixa fazem depois do procedimento, recaindo no geral."""
+    reject_future_date(feature_date)
+    band = configured_band(age_band, settings.age_bands)
+    aggregate, served_band = await _cohort_for(
+        source,
+        settings,
+        tenant_id=tenant_id,
+        procedure_id=procedure_id,
+        age_band=band.label,
+        feature_date=feature_date,
+    )
+    if aggregate is None:
+        raise ProcedureSequenceNotFoundError("A clínica não tem sequência para esse procedimento.")
+    require_honored_date(aggregate.feature_date, feature_date)
+    _log_identity(aggregate.feature_version, aggregate.feature_date)
+    disclosed = aggregate.cohort_size >= settings.propensity_min_disclosure_sample
+    return ProcedureRules(
+        procedure_id=aggregate.procedure_id,
+        procedure_name=aggregate.procedure_name,
+        age_band=served_band,
+        feature_date=aggregate.feature_date,
+        feature_version=aggregate.feature_version,
+        model_version=MODEL_VERSION,
+        horizon_days=aggregate.horizon_days,
+        cohort_size=aggregate.cohort_size if disclosed else None,
+        low_confidence=served_band is None,
+        rules=build_rules(
+            aggregate,
+            age_band=served_band,
+            min_support=settings.next_procedure_min_support,
+            min_disclosure_sample=settings.propensity_min_disclosure_sample,
+        ),
+    )
+
+
+async def _cohort_for(
+    source: NextProcedureSource,
+    settings: Settings,
+    *,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str | None,
+    feature_date: date | None,
+) -> tuple[ProcedureSequenceSnapshot | None, str | None]:
+    """Serve a faixa quando a coorte dela alcança o piso de robustez, e o geral quando não."""
+    if age_band is not None:
+        aggregate = await _fetch(
+            source,
+            tenant_id=tenant_id,
+            procedure_id=procedure_id,
+            age_band=age_band,
+            feature_date=feature_date,
+        )
+        if aggregate is not None and aggregate.cohort_size >= settings.next_procedure_min_support:
+            return aggregate, age_band
+    general = await _fetch(
+        source,
+        tenant_id=tenant_id,
+        procedure_id=procedure_id,
+        age_band=None,
+        feature_date=feature_date,
+    )
+    return general, None
+
+
+async def _fetch(
+    source: NextProcedureSource,
+    *,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str | None,
+    feature_date: date | None,
+) -> ProcedureSequenceSnapshot | None:
+    """Busca as sequências e confere a identidade delas antes de deixá-las entrar na regra."""
+    aggregate = await source.fetch_procedure_sequences(
+        tenant_id=tenant_id,
+        procedure_id=procedure_id,
+        age_band=age_band,
+        feature_date=feature_date,
+    )
+    if aggregate is not None:
+        _require_matching_sequences(
+            aggregate, tenant_id=tenant_id, procedure_id=procedure_id, age_band=age_band
+        )
+    return aggregate
+
+
+def build_rules(
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    age_band: str | None,
+    min_support: int,
+    min_disclosure_sample: int,
+) -> list[NextProcedureRule]:
+    """Transforma as contagens da coorte em regras, ordenadas pela confiança.
+
+    Coorte abaixo do piso de divulgação não sai de forma alguma, e par abaixo de qualquer um dos
+    dois pisos também não: a `confidence` é `k/n` em ponto flutuante, e dela se recupera a célula.
+    """
+    if aggregate.cohort_size < min_disclosure_sample:
+        return []
+    floor = max(min_support, min_disclosure_sample)
+    rules = [
+        _rule_for(
+            transition, aggregate, age_band=age_band, min_disclosure_sample=min_disclosure_sample
+        )
+        for transition in aggregate.next_procedures
+        if transition.patients_count >= floor
+    ]
+    return sorted(rules, key=lambda rule: (-rule.confidence, rule.procedure_id))
+
+
+def _rule_for(
+    transition: ProcedureTransition,
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    age_band: str | None,
+    min_disclosure_sample: int,
+) -> NextProcedureRule:
+    confidence = transition.patients_count / aggregate.cohort_size
+    return NextProcedureRule(
+        procedure_id=transition.procedure_id,
+        procedure_name=transition.procedure_name,
+        support_count=transition.patients_count,
+        confidence=confidence,
+        lift=_lift(confidence, transition, aggregate, min_disclosure_sample=min_disclosure_sample),
+        days_p25=transition.days_p25,
+        days_median=transition.days_median,
+        days_p75=transition.days_p75,
+        evidence=_evidence_for(transition, aggregate, confidence=confidence, age_band=age_band),
+    )
+
+
+def _lift(
+    confidence: float,
+    transition: ProcedureTransition,
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    min_disclosure_sample: int,
+) -> float | None:
+    """Compara com a chance de qualquer paciente da faixa fazer Y, quando essa base se sustenta.
+
+    Com `confidence` e `lift` na mesma resposta, `band_count / band_size` sai por divisão: base
+    abaixo do piso de divulgação deixa o `lift` nulo pelo mesmo motivo que suprime a célula.
+    """
+    if transition.band_count == 0 or transition.band_count < min_disclosure_sample:
+        return None
+    return confidence / (transition.band_count / aggregate.band_size)
+
+
+def _evidence_for(
+    transition: ProcedureTransition,
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    confidence: float,
+    age_band: str | None,
+) -> PropensityEvidence:
+    """Explica a regra só com o agregado: tamanho da coorte, percentual e mediana dos dias."""
+    share_percent = round(confidence * 100, 1)
+    return PropensityEvidence(
+        share_percent=share_percent,
+        sample_size=aggregate.cohort_size,
+        summary=(
+            f"De {aggregate.cohort_size} pacientes {cohort_phrase(age_band)} que fizeram "
+            f"{aggregate.procedure_name} nesta clínica, {share_percent:.1f}% fizeram "
+            f"{transition.procedure_name} em cerca de {round_half_up(transition.days_median)} dias."
+        ),
+    )
+
+
+def round_half_up(value: float) -> int:
+    """Arredonda o meio para cima: o `round` do Python leva o meio ao par e mudaria o dia."""
+    return math.floor(value + 0.5)
+
+
+def _require_matching_sequences(
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str | None,
+) -> None:
+    """Confere que as sequências recebidas são da clínica, do procedimento e do recorte pedidos."""
+    diverged = [
+        field
+        for field, requested, received in (
+            ("tenant_id", tenant_id, aggregate.tenant_id),
+            ("procedure_id", procedure_id, aggregate.procedure_id),
+            ("age_band", age_band, aggregate.age_band),
+        )
+        if requested != received
+    ]
+    reject_diverged_aggregate(diverged)
+
+
+def _log_identity(feature_version: str, feature_date: date) -> None:
+    """Registra os três eixos de identidade do resultado servido."""
+    logger.info(
+        "Próximo procedimento servido: model_version=%s feature_version=%s feature_date=%s.",
+        MODEL_VERSION,
+        feature_version,
+        feature_date.isoformat(),
+    )

@@ -9,16 +9,14 @@ from app.gateways.feature_store import (
     FeatureStoreUnavailableError,
     InvalidIdentifierError,
 )
+from app.services.cohort import AggregateIdentityMismatchError, UnknownAgeBandError
 from app.services.feature_service import (
     FeatureDateNotHonoredError,
     FutureFeatureDateError,
     SnapshotIdentityMismatchError,
 )
-from app.services.propensity_service import (
-    AgeBandAggregateNotFoundError,
-    AggregateIdentityMismatchError,
-    UnknownAgeBandError,
-)
+from app.services.next_procedure_service import ProcedureSequenceNotFoundError
+from app.services.propensity_service import AgeBandAggregateNotFoundError
 
 DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     FutureFeatureDateError: (
@@ -36,6 +34,10 @@ DOMAIN_ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
     AgeBandAggregateNotFoundError: (
         status.HTTP_404_NOT_FOUND,
         "Clínica sem agregado para essa faixa etária.",
+    ),
+    ProcedureSequenceNotFoundError: (
+        status.HTTP_404_NOT_FOUND,
+        "Clínica sem sequência para esse procedimento.",
     ),
     ClientNotFoundError: (
         status.HTTP_404_NOT_FOUND,
