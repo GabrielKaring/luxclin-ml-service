@@ -69,8 +69,12 @@ class PatientNextProcedureSource(NextProcedureSource, FeatureSource, Protocol):
 @dataclass(frozen=True)
 class _History:
     procedure_id: str
-    days_since: int
+    raw_days_since: float
     count: float
+
+    @property
+    def days_since(self) -> int:
+        return round_half_up(self.raw_days_since)
 
 
 async def get_patient_next_procedure(
@@ -186,7 +190,7 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
         history.append(
             _History(
                 procedure_id=procedure_id,
-                days_since=round_half_up(value),
+                raw_days_since=value,
                 count=count if count is not None and math.isfinite(count) else 0.0,
             )
         )
@@ -198,7 +202,7 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
         )
     return min(
         history,
-        key=lambda item: (item.days_since, -item.count, item.procedure_id),
+        key=lambda item: (item.raw_days_since, -item.count, item.procedure_id),
         default=None,
     )
 

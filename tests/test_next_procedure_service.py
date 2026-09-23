@@ -453,6 +453,84 @@ def test_empate_em_dias_since_desempata_por_count_e_depois_por_id(
     assert resultado.last_procedure.procedure_id == esperado
 
 
+def test_ultimo_procedimento_e_o_de_menor_dias_bruto_mesmo_com_arredondado_favorecendo_outro() -> (
+    None
+):
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 4.6,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                f"procedure_{PROC_B}_days_since_last": 5.4,
+                f"procedure_{PROC_B}_count_lifetime": 3.0,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == PROC_A
+    assert resultado.last_procedure.days_since == 5
+
+
+@pytest.mark.parametrize(
+    ("count_a", "count_b", "esperado"),
+    [(2.0, 5.0, PROC_B), (3.0, 3.0, PROC_A)],
+    ids=["desempata_pelo_maior_count_lifetime", "empate_total_desempata_pelo_menor_procedure_id"],
+)
+def test_empate_em_dias_since_fracionarios_iguais_desempata_por_count_e_depois_por_id(
+    count_a: float, count_b: float, esperado: str
+) -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 7.5,
+                f"procedure_{PROC_A}_count_lifetime": count_a,
+                f"procedure_{PROC_B}_days_since_last": 7.5,
+                f"procedure_{PROC_B}_count_lifetime": count_b,
+                "age_band_years": 25.0,
+            }
+        )
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.procedure_id == esperado
+
+
+def test_datas_esperadas_partem_do_dia_arredondado_do_ultimo_procedimento_nao_do_bruto() -> None:
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(
+            values={
+                f"procedure_{PROC_A}_days_since_last": 4.5,
+                f"procedure_{PROC_A}_count_lifetime": 1.0,
+                "age_band_years": 25.0,
+            }
+        ),
+        agregados={
+            None: agregado(
+                procedure_id=PROC_A,
+                age_band=None,
+                cohort_size=200,
+                transitions=[transicao(days_p25=0.0, days_median=0.0, days_p75=0.0)],
+            )
+        },
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    ultimo = FEATURE_DATE - timedelta(days=5)
+    assert resultado.last_procedure is not None
+    assert resultado.last_procedure.days_since == 5
+    sugestao = resultado.suggestions[0]
+    assert sugestao.expected_from == ultimo
+    assert sugestao.expected_on == ultimo
+    assert sugestao.expected_to == ultimo
+
+
 def test_chave_fora_do_padrao_e_valor_invalido_sao_ignorados_como_historico() -> None:
     fonte = FontePacienteFalsa(
         snapshot_paciente(
