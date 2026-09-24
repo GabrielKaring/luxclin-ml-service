@@ -247,6 +247,7 @@ O `exclude_also` é deliberado: o `exclude_lines` **substituiria** a lista padr�
 ## Quem escreve
 
 No ritual assistido deste repositório, quem escreve e roda os testes é o agente de QA; quem
-implementa produção não escreve teste. O contrato completo está no `CLAUDE.md`. A consequência
+implementa produção não escreve teste. O contrato completo é o do plugin de workflow do Luxclin,
+que é de onde o ritual vem. A consequência
 prática para quem lê o histórico: um commit que muda `app/` e `tests/` junto deve ter passado pelos
 dois papéis, não por um só.
