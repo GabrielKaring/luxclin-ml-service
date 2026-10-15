@@ -1,3 +1,5 @@
+import json
+import os
 import re
 import subprocess
 import sys
@@ -205,3 +207,201 @@ def test_imagem_final_parte_de_base_fixada_por_digest_e_roda_sem_root_e_sem_poet
     assert "EXPOSE 8001" in final
     assert usuario and usuario[-1] not in {"root", "0"} and not usuario[-1].startswith("0:")
     assert re.search(r"HEALTHCHECK .*localhost:8001/health", texto_final)
+
+
+ROTA_DAS_VERSOES = "/users/gabrielkaring/packages/container/luxclin-ml-service/versions"
+
+DUBLE_DO_GH = r"""#!/usr/bin/env bash
+# Dublê do gh: "api --paginate <versões>?per_page=100 --jq <programa>" lê as páginas de
+# $FAKE_DIR/pages e "api --method DELETE <versões>/<id>" apaga uma versão. Limites: não confere
+# token nem escopo, e o --jq só reproduz o programa que o passo usa hoje, página a página como o
+# gh; outro programa sai com 64.
+set -euo pipefail
+[[ $1 == api ]] || exit 64
+shift
+if [[ $1 == --method ]]; then
+    [[ $2 == DELETE && ${3%/*} == "$FAKE_VERSIONS_API" ]] \
+        || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+    grep -qx "${3##*/}" "$FAKE_DIR/ids" || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+    echo "${3##*/}" >> "$FAKE_DIR/deleted"
+    exit 0
+fi
+[[ $1 == --paginate && $2 == "$FAKE_VERSIONS_API?per_page=100" && $3 == --jq ]] \
+    || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+[[ -z ${FAKE_LIST_FAIL:-} ]] || { echo 'HTTP 401: Bad credentials' >&2; exit 1; }
+programa='.[] | [.created_at, .id, .name, (.metadata.container.tags | join(","))] | @tsv'
+[[ $4 == "$programa" ]] || exit 64
+for page in "$FAKE_DIR"/pages/*.json; do
+    python3 -c 'import json, sys
+for v in json.load(open(sys.argv[1])):
+    tags = ",".join(v["metadata"]["container"]["tags"])
+    print("\t".join([v["created_at"], str(v["id"]), v["name"], tags]))' "$page"
+done
+"""
+
+DUBLE_DO_DOCKER = r"""#!/usr/bin/env bash
+# Dublê do docker: só "buildx imagetools inspect --raw <imagem>@<digest>", com o manifesto de
+# $FAKE_DIR/manifests/<digest>.json; digest sem manifesto falha como o registry.
+# Limite: não autentica.
+set -euo pipefail
+[[ "$1 $2 $3 $4" == 'buildx imagetools inspect --raw' && ${5%@*} == "$FAKE_IMAGE" ]] || exit 64
+[[ -z ${FAKE_INSPECT_FAIL:-} ]] || { echo 'ERROR: unexpected status 401' >&2; exit 1; }
+[[ -f $FAKE_DIR/manifests/${5#*@}.json ]] || { echo "ERROR: ${5}: not found" >&2; exit 1; }
+cat "$FAKE_DIR/manifests/${5#*@}.json"
+"""
+
+
+def _limpeza_do_ghcr(passos: list[dict[str, Any]]) -> dict[str, Any]:
+    return _passo_que_roda(passos, "imagetools inspect")
+
+
+def _publica_no_registry(fake: Path, deploys: int) -> dict[int, str]:
+    versoes: list[dict[str, Any]] = []
+
+    def versao(digest: str, tags: list[str], criada_em: str) -> None:
+        versoes.append(
+            {
+                "id": 5001 + len(versoes),
+                "name": digest,
+                "created_at": criada_em,
+                "metadata": {"package_type": "container", "container": {"tags": tags}},
+            }
+        )
+
+    versao("sha256:orfao", [], "2026-09-01T00:00:00Z")
+    for deploy in range(1, deploys + 1):
+        n = f"{deploy:02d}"
+        criada_em = f"2026-10-{n}T12:00:00Z"
+        versao(f"sha256:img{n}", [], criada_em)
+        versao(f"sha256:att{n}", [], criada_em)
+        versao(f"sha256:idx{n}", [f"sha{n}"], criada_em)
+        indice = {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [{"digest": f"sha256:img{n}"}, {"digest": f"sha256:att{n}"}],
+        }
+        (fake / "manifests" / f"sha256:idx{n}.json").write_text(json.dumps(indice))
+
+    mais_novas_primeiro = versoes[::-1]
+    for pagina, inicio in enumerate(range(0, len(mais_novas_primeiro), 16)):
+        trecho = mais_novas_primeiro[inicio : inicio + 16]
+        (fake / "pages" / f"{pagina}.json").write_text(json.dumps(trecho))
+    (fake / "ids").write_text("".join(f"{v['id']}\n" for v in versoes))
+    return {v["id"]: v["name"] for v in versoes}
+
+
+@pytest.fixture
+def registry(tmp_path: Path) -> Path:
+    for pasta in ("bin", "pages", "manifests"):
+        (tmp_path / pasta).mkdir()
+    for nome, conteudo in (("gh", DUBLE_DO_GH), ("docker", DUBLE_DO_DOCKER)):
+        executavel = tmp_path / "bin" / nome
+        executavel.write_text(conteudo)
+        executavel.chmod(0o755)
+    return tmp_path
+
+
+def _roda_a_limpeza(
+    passos: list[dict[str, Any]],
+    deploy: dict[str, Any],
+    fake: Path,
+    sha: str,
+    extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    passo = _limpeza_do_ghcr(passos)
+    script = fake / "limpeza.sh"
+    script.write_text(passo["run"])
+    ambiente = {
+        "PATH": f"{fake / 'bin'}:{os.environ['PATH']}",
+        "IMAGE": deploy["env"]["IMAGE"],
+        "SHA": sha,
+        "KEEP": str(passo["env"]["KEEP"]),
+        "GH_TOKEN": "token-do-teste",
+        "FAKE_DIR": str(fake),
+        "FAKE_IMAGE": IMAGEM,
+        "FAKE_VERSIONS_API": ROTA_DAS_VERSOES,
+        **(extra or {}),
+    }
+    return subprocess.run(  # noqa: S603
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],  # noqa: S607
+        env=ambiente,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _apagadas(fake: Path, digests_por_id: dict[int, str]) -> list[str]:
+    registro = fake / "deleted"
+    if not registro.exists():
+        return []
+    return sorted(digests_por_id[int(i)] for i in registro.read_text().split())
+
+
+def test_limpeza_do_ghcr_roda_logo_depois_da_publicacao_com_o_token_do_workflow_e_mantem_ao_menos_duas_tags(  # noqa: E501
+    deploy: dict[str, Any], passos: list[dict[str, Any]]
+) -> None:
+    limpeza = _limpeza_do_ghcr(passos)
+    publica = _passo_que_roda(passos, "/deploy/deploy.sh' ml '$SHA'")
+    remove_a_chave = _passo_que_roda(passos, 'rm -rf "$RUNNER_TEMP/ssh-deploy"')
+
+    assert passos.index(limpeza) == passos.index(publica) + 1
+    assert passos.index(limpeza) < passos.index(remove_a_chave)
+    assert limpeza["if"] == CONDICAO_DA_PONTA
+    assert limpeza["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"  # noqa: S105
+    assert int(limpeza["env"]["KEEP"]) >= 2
+    assert deploy["permissions"] == {"contents": "read", "packages": "write"}
+
+
+def test_limpeza_do_ghcr_mantem_as_10_tags_mais_novas_com_imagem_e_atestacao_e_apaga_o_resto_inclusive_orfao(  # noqa: E501
+    deploy: dict[str, Any], passos: list[dict[str, Any]], registry: Path
+) -> None:
+    digests_por_id = _publica_no_registry(registry, 13)
+
+    resultado = _roda_a_limpeza(passos, deploy, registry, "sha13")
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert _apagadas(registry, digests_por_id) == [
+        "sha256:att01",
+        "sha256:att02",
+        "sha256:att03",
+        "sha256:idx01",
+        "sha256:idx02",
+        "sha256:idx03",
+        "sha256:img01",
+        "sha256:img02",
+        "sha256:img03",
+        "sha256:orfao",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sha", "extra", "motivo"),
+    [
+        pytest.param("sha02", {}, "::error", id="sha-publicado-fora-das-10-mais-novas"),
+        pytest.param("sha99", {}, "::error", id="sha-publicado-ausente-do-registry"),
+        pytest.param(
+            "sha13", {"FAKE_LIST_FAIL": "1"}, "HTTP 401: Bad credentials", id="listagem-recusada"
+        ),
+        pytest.param(
+            "sha13",
+            {"FAKE_INSPECT_FAIL": "1"},
+            "ERROR: unexpected status 401",
+            id="inspect-de-um-indice-recusado",
+        ),
+    ],
+)
+def test_limpeza_do_ghcr_fica_vermelha_sem_apagar_nada(
+    deploy: dict[str, Any],
+    passos: list[dict[str, Any]],
+    registry: Path,
+    sha: str,
+    extra: dict[str, str],
+    motivo: str,
+) -> None:
+    _publica_no_registry(registry, 13)
+
+    resultado = _roda_a_limpeza(passos, deploy, registry, sha, extra)
+
+    assert resultado.returncode != 0
+    assert motivo in resultado.stdout + resultado.stderr
+    assert not (registry / "deleted").exists()

@@ -181,6 +181,58 @@ jobs:
           printf '%s' "$TOKEN" \
             | ssh -F "$SSH_CONFIG" vps "'$DEPLOY_PATH/deploy/deploy.sh' ml '$SHA' --registry-user '$ACTOR'"
 
+      # Cada publicação deixa no GHCR um índice com a tag do SHA e, sem tag, a imagem e a atestação de
+      # provenance que ele referencia. Ficam os KEEP índices mais novos e tudo o que eles referenciam; o
+      # resto sai. Se o próximo deploy falhar, o rollback do deploy.sh volta para a tag deste SHA, que
+      # sempre fica (fora das KEEP mais novas, o passo fica vermelho sem apagar nada); KEEP maior que 1
+      # serve para voltar à mão a uma versão velha. Depende do gh, que vem no ubuntu-latest: um runner
+      # self-hosted no DEPLOY_RUNS_ON precisa tê-lo instalado.
+      - name: Apagar do GHCR as versões antigas da imagem
+        if: steps.tip.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: 10
+        run: |
+          owner=${IMAGE#ghcr.io/}
+          versions_api="/users/${owner%%/*}/packages/container/${IMAGE##*/}/versions"
+
+          listing=$(gh api --paginate "$versions_api?per_page=100" \
+            --jq '.[] | [.created_at, .id, .name, (.metadata.container.tags | join(","))] | @tsv')
+          listing=$(LC_ALL=C sort -r <<< "$listing")
+
+          declare -A kept_digests=()
+          kept=0
+          published_kept=false
+          while IFS=$'\t' read -r _ _ digest tags; do
+            if [ -z "$tags" ] || [ "$kept" -ge "$KEEP" ]; then
+              continue
+            fi
+            kept=$((kept + 1))
+            if [[ ",$tags," == *",$SHA,"* ]]; then
+              published_kept=true
+            fi
+            kept_digests[$digest]=1
+            children=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" \
+              | python3 -I -c 'import json, sys; [print(m["digest"]) for m in json.load(sys.stdin).get("manifests", [])]')
+            for child in $children; do
+              kept_digests[$child]=1
+            done
+          done <<< "$listing"
+
+          if [ "$published_kept" != true ]; then
+            echo "::error title=Limpeza do GHCR::a tag $SHA não está entre as $KEEP mais novas do registry; nada foi apagado"
+            exit 1
+          fi
+
+          deleted=0
+          while IFS=$'\t' read -r _ id digest _; do
+            if [ -z "${kept_digests[$digest]:-}" ]; then
+              gh api --method DELETE "$versions_api/$id" > /dev/null
+              deleted=$((deleted + 1))
+            fi
+          done <<< "$listing"
+          echo "::notice title=Limpeza do GHCR::$kept tag(s) mantida(s) com o que referenciam; $deleted versão(ões) apagada(s)"
+
       - name: Remover a chave
         if: always()
         run: rm -rf "$RUNNER_TEMP/ssh-deploy"
