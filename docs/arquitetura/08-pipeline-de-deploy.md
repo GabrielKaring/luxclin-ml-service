@@ -40,7 +40,7 @@ ponta da `main`:
 
 O passo fica **vermelho**, sem publicar, quando o `git` não consegue comparar os dois commits, quando o
 `ci.yml` da ponta usa `paths:` (que a guarda não sabe ler) ou quando o `paths-ignore` não é uma lista de
-padrões. Ele lê o YAML com `python3` e PyYAML, que precisam existir no runner.
+padrões. Ele lê o YAML com `python3` e PyYAML (`python3-yaml`), que precisam existir no runner.
 
 A consequência prática: **voltar a uma versão velha é commit de revert na `main`**, não *Re-run* de um
 deploy antigo. O *Re-run* de um commit que já não é a ponta só encerra verde sem publicar.
@@ -129,8 +129,9 @@ repositório tiver papel **Admin** no pacote, em *Package settings → Manage Ac
 esse, e não um token pessoal no secret. Não verificado: o pacote criado pelo workflow do próprio
 repositório costuma já vir assim, e o 403 ainda não foi visto acontecer aqui.
 
-**Ferramentas do runner.** O passo usa `gh`, `python3` e `docker buildx`. Os três vêm no
-`ubuntu-latest`; num runner self-hosted os três precisam estar instalados.
+**Ferramentas do runner.** O passo usa `gh`, `python3` e `docker buildx`, e a guarda da ponta usa o
+PyYAML (`python3-yaml`), que lê o `ci.yml` com `import yaml`. Os quatro vêm no `ubuntu-latest`; num runner
+self-hosted os quatro precisam estar instalados.
 
 ## Secrets e variáveis do repositório
 
