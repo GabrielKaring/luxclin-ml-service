@@ -53,6 +53,18 @@ def _parser_do_filtro_da_guarda(passos: list[dict[str, Any]]) -> str:
     return achado.group(1)
 
 
+def _roda_o_parser_da_guarda(
+    passos: list[dict[str, Any]], ci: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-c", _parser_do_filtro_da_guarda(passos)],
+        input=ci,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def test_publica_so_o_commit_da_main_que_passou_no_ci_disparado_por_push(
     deploy: dict[str, Any], job: dict[str, Any]
 ) -> None:
@@ -92,12 +104,17 @@ def test_so_publica_depois_da_guarda_e_quando_ela_confirma_a_ponta_com_a_chave_s
     assert [p for p in depois if p not in limpeza and p.get("if") != CONDICAO_DA_PONTA] == []
 
 
-def test_publica_a_imagem_esperada_pela_vps_com_a_tag_do_commit_e_sem_latest(
+def test_constroi_o_commit_que_passou_no_ci_e_publica_com_a_tag_dele_sem_latest(
     deploy: dict[str, Any], passos: list[dict[str, Any]]
 ) -> None:
+    checkout = next(p for p in passos if p.get("uses", "").startswith("actions/checkout"))
     build = next(p for p in passos if p.get("uses", "").startswith("docker/build-push-action"))
     tags = build["with"]["tags"]
 
+    assert checkout.get("with", {}).get("ref") in {
+        "${{ env.SHA }}",
+        "${{ github.event.workflow_run.head_sha }}",
+    }
     assert deploy["env"]["IMAGE"] == IMAGEM
     assert deploy["env"]["SHA"] == "${{ github.event.workflow_run.head_sha }}"
     assert tags == "${{ env.IMAGE }}:${{ env.SHA }}"
@@ -124,9 +141,6 @@ def test_grava_o_ml_env_do_secret_e_so_depois_publica_o_servico_ml_com_o_sha(
     ("ci", "saida_esperada"),
     [
         pytest.param(
-            (WORKFLOWS / "ci.yml").read_text(encoding="utf-8"), ".\n", id="ci-yml-do-repositorio"
-        ),
-        pytest.param(
             "on:\n  push:\n    paths-ignore: ['**/*.md', 'docs/**']\n",
             ".\n:(exclude,glob)**/*.md\n:(exclude,glob)docs/**\n",
             id="paths-ignore-em-lista",
@@ -141,13 +155,7 @@ def test_grava_o_ml_env_do_secret_e_so_depois_publica_o_servico_ml_com_o_sha(
 def test_guarda_le_o_filtro_do_push_do_ci_ou_fica_vermelha_quando_nao_sabe_le_lo(
     passos: list[dict[str, Any]], ci: str, saida_esperada: str | None
 ) -> None:
-    resultado = subprocess.run(  # noqa: S603
-        [sys.executable, "-I", "-c", _parser_do_filtro_da_guarda(passos)],
-        input=ci,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    resultado = _roda_o_parser_da_guarda(passos, ci)
 
     if saida_esperada is None:
         assert resultado.returncode != 0
@@ -155,6 +163,15 @@ def test_guarda_le_o_filtro_do_push_do_ci_ou_fica_vermelha_quando_nao_sabe_le_lo
     else:
         assert resultado.returncode == 0, resultado.stderr
         assert resultado.stdout == saida_esperada
+
+
+def test_guarda_sabe_ler_o_filtro_do_push_do_ci_yml_do_repositorio(
+    passos: list[dict[str, Any]],
+) -> None:
+    resultado = _roda_o_parser_da_guarda(passos, (WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+
+    assert resultado.returncode == 0, resultado.stderr
+    assert resultado.stdout.splitlines()[:1] == ["."]
 
 
 def test_imagem_final_parte_de_base_fixada_por_digest_e_roda_sem_root_e_sem_poetry_na_8001() -> (
