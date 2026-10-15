@@ -99,13 +99,15 @@ config anterior do `ml.env`, recria o container e sai com erro, e o job fica ver
 quebra o serviço é revertido mesmo quando a imagem é a mesma.
 
 Os códigos de saída e o que fazer com cada um estão no cabeçalho do `deploy/deploy.sh` e no runbook do
-backend. As pré-condições da VPS (o pipeline do backend ter rodado uma vez, as três tags e o `ml.env`
-existirem antes do primeiro deploy) também.
+backend. As pré-condições da VPS também: o bootstrap ter rodado, porque é dele que vêm a pilha, as
+três tags e o `ml.env`, e, de preferência, o backend publicado primeiro, para que a pilha seja a do
+commit publicado e não a da cópia do bootstrap.
 
 ## A limpeza do GHCR
 
-Depois do deploy verde, o último passo apaga do GHCR as versões antigas da imagem e mantém as
-`KEEP: 10` mais novas.
+Depois do deploy verde, o passo `Apagar do GHCR as versões antigas da imagem` apaga as versões
+antigas da imagem e mantém as `KEEP: 10` mais novas. É o último passo condicional do job; depois dele
+só vem o `Remover a chave`, que roda sempre.
 
 **Conta índice, não versão solta.** Com *provenance* `mode=max`, cada publicação deixa três versões
 no pacote: o índice com a tag do SHA e, sem tag, a imagem e a atestação que ele referencia. Contar

@@ -185,8 +185,8 @@ jobs:
       # provenance que ele referencia. Ficam os KEEP índices mais novos e tudo o que eles referenciam; o
       # resto sai. Se o próximo deploy falhar, o rollback do deploy.sh volta para a tag deste SHA, que
       # sempre fica (fora das KEEP mais novas, o passo fica vermelho sem apagar nada); KEEP maior que 1
-      # serve para voltar à mão a uma versão velha. Depende do gh, que vem no ubuntu-latest: um runner
-      # self-hosted no DEPLOY_RUNS_ON precisa tê-lo instalado.
+      # serve para voltar à mão a uma versão velha. Depende do gh, do python3 e do docker buildx, que
+      # vêm no ubuntu-latest: um runner self-hosted no DEPLOY_RUNS_ON precisa ter os três instalados.
       - name: Apagar do GHCR as versões antigas da imagem
         if: steps.tip.outputs.current == 'true'
         env:
