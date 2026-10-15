@@ -51,6 +51,9 @@ Resposta esperada (HTTP 200):
 }
 ```
 
+O `docker-compose.yml` é só de desenvolvimento. A imagem de produção é a mesma do `Dockerfile`, e o
+caminho dela até a VPS está em [08-pipeline-de-deploy.md](docs/arquitetura/08-pipeline-de-deploy.md).
+
 ## Testes
 
 ```bash
@@ -225,14 +228,19 @@ serviço apresenta à feature store.
 ### Trocar o segredo sem janela de falha
 
 O serviço lê a variável uma vez, na subida do processo (`get_settings` guarda o `Settings` em
-cache), então cada etapa abaixo só vale depois de um restart ou deploy do lado que mudou.
+cache), então cada etapa abaixo só vale depois de um restart ou deploy do lado que mudou. Em
+produção, "publicar e reiniciar" o serviço de ML é trocar o secret `ML_ENV` do repositório e
+publicar: o `ml.env` só é reescrito numa publicação, como explica
+[08-pipeline-de-deploy.md](docs/arquitetura/08-pipeline-de-deploy.md#o-mlenv).
 
 1. **Gere o token novo** com o comando acima.
 2. **Publique o novo ao lado do antigo no serviço de ML:** `ML_SERVICE_TOKEN=<antigo>,<novo>`, e
    reinicie. A partir daqui os dois autenticam, e nenhuma chamada é recusada por token.
-3. **Troque o token em cada chamador configurado** para o novo, e faça o deploy de cada um. Hoje o
-   único chamador é o monitoramento que lê o `/metrics`; o Laravel entra nesta lista quando passar a
-   chamar o serviço.
+3. **Troque o token em cada chamador configurado** para o novo, e faça o deploy de cada um. Os
+   chamadores são o backend Laravel, que manda o valor do `ML_SERVICE_TOKEN` do `.env` dele nas
+   chamadas às rotas de `/api/ml`, e o monitoramento que lê o `/metrics`. No backend em produção, o
+   `.env` vem do secret `BACKEND_ENV` do repositório dele, publicado pelo pipeline de lá. Chamador
+   esquecido aqui passa a receber `401` no passo 5.
 4. **Confirme que as chamadas passam com o novo.** A chamada com o token novo responde `200`:
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <novo>" <url-do-servico>/metrics
