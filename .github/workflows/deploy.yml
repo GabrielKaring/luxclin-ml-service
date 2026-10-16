@@ -1,0 +1,239 @@
+name: Deploy — ML
+
+# Publica na VPS o commit da main que acabou de passar no CI. O rollback acontece na própria VPS
+# (deploy/deploy.sh, levado pelo pipeline do backend): health sem resposta devolve a tag e a config
+# anteriores e deixa este job vermelho.
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+
+# Um deploy por vez; o que chega com outro na fila substitui o pendente, nunca o que está rodando.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/gabrielkaring/luxclin-ml-service
+  SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  deploy:
+    name: Build e deploy
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # Trocar por um runner self-hosted é só mudar a variável do repositório.
+    runs-on: ${{ vars.DEPLOY_RUNS_ON || 'ubuntu-latest' }}
+    environment: production
+    timeout-minutes: 30
+    # Sem shell declarado o GitHub roda bash -e, sem pipefail: o git ou o printf que falha antes do pipe
+    # passaria verde.
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      # Os CIs terminam fora de ordem, e um Re-run traz de volta um commit velho. Publica a ponta da main
+      # ou um ancestral dela quando, entre os dois, só mudou o que o push da main não leva ao CI (o
+      # paths-ignore do ci.yml da ponta, que é o que o GitHub aplica): aí o código é o mesmo e nenhum
+      # outro deploy vem. Se veio código depois, o commit que ficou para trás encerra verde, sem tocar na VPS.
+      - name: Conferir se o commit ainda é a ponta da main
+        id: tip
+        run: |
+          tip=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$tip" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # O checkout é raso, e fetch em clone raso traz a main rasa também: sem a história, nenhum
+          # SHA parece ancestral da ponta.
+          deepen=()
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            deepen=(--unshallow)
+          fi
+          git fetch --no-tags --quiet "${deepen[@]}" origin '+refs/heads/main:refs/remotes/origin/main'
+          tip=$(git rev-parse refs/remotes/origin/main)
+
+          specs=$(git show "$tip:.github/workflows/ci.yml" | python3 -I -c '
+          import sys, yaml
+          ci = yaml.safe_load(sys.stdin)
+          push = (ci.get("on") or ci[True])["push"]
+          if "paths" in push:
+              sys.exit("o push do ci.yml usa paths:, que esta guarda não sabe ler")
+          ignore = push.get("paths-ignore", [])
+          if not isinstance(ignore, list) or not all(isinstance(pattern, str) for pattern in ignore):
+              sys.exit("o paths-ignore do push do ci.yml não é uma lista de padrões")
+          print(".")
+          for pattern in ignore:
+              print(":(exclude,glob)" + pattern)
+          ')
+          mapfile -t pathspec <<< "$specs"
+
+          # Nos dois comandos, 1 é a resposta "não" e acima de 1 é erro do git, que não pode virar "pula".
+          ancestor=0
+          git merge-base --is-ancestor "$SHA" "$tip" || ancestor=$?
+          changed=1
+          if [ "$ancestor" -eq 0 ]; then
+            changed=0
+            git diff --quiet "$SHA" "$tip" -- "${pathspec[@]}" || changed=$?
+          fi
+          if [ "$ancestor" -gt 1 ] || [ "$changed" -gt 1 ]; then
+            echo "::error title=Guarda da ponta::o git não conseguiu comparar $SHA com a main ($tip)"
+            exit 1
+          fi
+
+          if [ "$changed" -eq 0 ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy da ponta::depois de $SHA a main só mudou o que o CI ignora; o código publicado é o mesmo da ponta ($tip)."
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Deploy pulado::depois de $SHA a main ($tip) mudou caminho que vai ao CI ou foi reescrita; a publicação fica com o commit mais novo."
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.tip.outputs.current == 'true'
+
+      - uses: docker/login-action@v3
+        if: steps.tip.outputs.current == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build e push da imagem
+        if: steps.tip.outputs.current == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          cache-from: type=gha,scope=ml-prod
+          cache-to: type=gha,scope=ml-prod,mode=max
+
+      # Tudo do SSH fica no RUNNER_TEMP: o ~/.ssh do runner (que pode ser self-hosted) não é tocado.
+      - name: Configurar o SSH da VPS
+        if: steps.tip.outputs.current == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          LOGIN: ${{ vars.DEPLOY_USER }}
+          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          dir="$RUNNER_TEMP/ssh-deploy"
+          install -d -m 700 "$dir"
+          printf '%s\n' "$SSH_KEY" > "$dir/deploy_key"
+          chmod 600 "$dir/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts_deploy"
+          cat > "$dir/config" <<EOF
+          Host vps
+            HostName $HOST
+            User $LOGIN
+            Port $PORT
+            IdentityFile $dir/deploy_key
+            IdentitiesOnly yes
+            UserKnownHostsFile $dir/known_hosts_deploy
+            GlobalKnownHostsFile /dev/null
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ServerAliveInterval 30
+          EOF
+          echo "SSH_CONFIG=$dir/config" >> "$GITHUB_ENV"
+
+      # O conteúdo vai pela entrada padrão: o segredo não aparece na linha de comando do servidor.
+      # As chaves que o ml.env precisa ter estão no .env.example.
+      - name: Escrever o ml.env
+        if: steps.tip.outputs.current == 'true'
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          ML_ENV: ${{ secrets.ML_ENV }}
+        run: |
+          if [ -z "$DEPLOY_PATH" ]; then
+            echo "::error::a variável DEPLOY_PATH está vazia"
+            exit 1
+          fi
+          # shellcheck disable=SC2029 # o caminho expande no runner de propósito
+          printf '%s\n' "$ML_ENV" | ssh -F "$SSH_CONFIG" vps "'$DEPLOY_PATH/deploy/write-env.sh' ml.env"
+
+      - name: Publicar
+        if: steps.tip.outputs.current == 'true'
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          # shellcheck disable=SC2029 # o caminho e a tag expandem no runner de propósito
+          printf '%s' "$TOKEN" \
+            | ssh -F "$SSH_CONFIG" vps "'$DEPLOY_PATH/deploy/deploy.sh' ml '$SHA' --registry-user '$ACTOR'"
+
+      # Cada publicação deixa no GHCR um índice com a tag do SHA e, sem tag, a imagem e a atestação de
+      # provenance que ele referencia. Ficam os KEEP índices mais novos e tudo o que eles referenciam; o
+      # resto sai. Se o próximo deploy falhar, o rollback do deploy.sh volta para a tag deste SHA, que
+      # sempre fica (fora das KEEP mais novas, o passo fica vermelho sem apagar nada); KEEP maior que 1
+      # serve para voltar à mão a uma versão velha. Depende do gh, do python3 e do docker buildx, e a
+      # guarda da ponta usa o PyYAML (python3-yaml); os quatro vêm no ubuntu-latest, e um runner
+      # self-hosted no DEPLOY_RUNS_ON precisa ter os quatro instalados.
+      - name: Apagar do GHCR as versões antigas da imagem
+        if: steps.tip.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: 10
+        run: |
+          owner=${IMAGE#ghcr.io/}
+          versions_api="/users/${owner%%/*}/packages/container/${IMAGE##*/}/versions"
+
+          listing=$(gh api --paginate "$versions_api?per_page=100" \
+            --jq '.[] | [.created_at, .id, .name, (.metadata.container.tags | join(","))] | @tsv')
+          listing=$(LC_ALL=C sort -r <<< "$listing")
+
+          declare -A kept_digests=()
+          kept=0
+          published_kept=false
+          while IFS=$'\t' read -r _ _ digest tags; do
+            if [ -z "$tags" ] || [ "$kept" -ge "$KEEP" ]; then
+              continue
+            fi
+            kept=$((kept + 1))
+            if [[ ",$tags," == *",$SHA,"* ]]; then
+              published_kept=true
+            fi
+            kept_digests[$digest]=1
+            children=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" \
+              | python3 -I -c 'import json, sys; [print(m["digest"]) for m in json.load(sys.stdin).get("manifests", [])]')
+            for child in $children; do
+              kept_digests[$child]=1
+            done
+          done <<< "$listing"
+
+          if [ "$published_kept" != true ]; then
+            echo "::error title=Limpeza do GHCR::a tag $SHA não está entre as $KEEP mais novas do registry; nada foi apagado"
+            exit 1
+          fi
+
+          deleted=0
+          while IFS=$'\t' read -r _ id digest _; do
+            if [ -z "${kept_digests[$digest]:-}" ]; then
+              gh api --method DELETE "$versions_api/$id" > /dev/null
+              deleted=$((deleted + 1))
+            fi
+          done <<< "$listing"
+          echo "::notice title=Limpeza do GHCR::$kept tag(s) mantida(s) com o que referenciam; $deleted versão(ões) apagada(s)"
+
+      - name: Remover a chave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh-deploy"
