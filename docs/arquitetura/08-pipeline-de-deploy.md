@@ -122,7 +122,10 @@ para voltar à mão a uma versão mais velha.
 
 **Falha fechada.** Listagem recusada, `inspect` recusado, ou a tag recém-publicada fora das 10 mais
 novas deixam o passo vermelho **sem apagar nada**. Como o passo só roda depois do deploy verde, um
-vermelho aqui não derruba a publicação: ele só avisa que a limpeza não aconteceu.
+vermelho aqui não derruba a publicação: ele só avisa que a limpeza não aconteceu. Há uma causa a mais
+para o vermelho: a listagem roda minutos depois do push, e o GHCR pode ainda não listar a versão
+recém-publicada. O SHA não aparece, o passo cai na mesma guarda e sai vermelho antes de apagar. Não é
+deploy ruim, e a próxima publicação faz a limpeza.
 
 **Se der 403.** O passo usa o `GITHUB_TOKEN` do job, e o GHCR só deixa esse token apagar versões se o
 repositório tiver papel **Admin** no pacote, em *Package settings → Manage Actions access*. O ajuste é
