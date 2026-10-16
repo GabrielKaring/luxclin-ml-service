@@ -31,13 +31,14 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0019 | [Lista de tokens para rotação sem janela](0019-lista-de-tokens-para-rotacao-sem-janela.md) | Mais de um token de serviço aceito, e o formato do segredo |
 | 0020 | [Modelo de próximo procedimento por coorte etária](0020-modelo-de-proximo-procedimento-por-coorte.md) | Confiança, lift, os dois pisos e o corte hit@3 contra a popularidade da faixa |
 
-Os ADRs 0003 a 0006, o 0013, o 0016 e o 0020 decidem sobre código que **ainda não existe**. Nos primeiros é
+Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
 treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
-nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0020 fixa
-o modelo de próximo procedimento antes das rotas que o servem, como o 0006 exige. O 0005 e o
-0017 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na propensão
+nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005, o
+0017 e o 0020 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na propensão
 servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e ligá-lo espera o
-catálogo declarado e a decisão sobre a vigência da regra clínica. Todos valem como contrato para as
+catálogo declarado e a decisão sobre a vigência da regra clínica; o modelo do 0020 é servido pelas
+rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a popularidade da faixa, que ele fixou
+antes das rotas como o 0006 exige, ainda não foi medida. Todos valem como contrato para as
 histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem
 estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
 `app/gateways/feature_store.py`, consumido pela rota de features.
