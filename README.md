@@ -304,3 +304,12 @@ Os padrões do serviço, com o porquê de cada decisão, estão em
 [`docs/arquitetura/`](docs/arquitetura/README.md). As decisões de arquitetura ficam em
 [`docs/adr/`](docs/adr/), a começar pela
 [escolha de microsserviço em repositório separado](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
+
+## Requisitos
+
+A especificação de requisitos do sistema é mantida no repositório do backend:
+[`luxclin-backend/docs/requisitos`](https://github.com/GabrielKaring/luxclin-backend/tree/develop/docs/requisitos).
+Os requisitos da análise preditiva, que este serviço atende, estão no módulo 13 dos
+[requisitos funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/01-requisitos-funcionais.md)
+e na seção do serviço de análise preditiva dos
+[requisitos não funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/03-requisitos-nao-funcionais.md).
