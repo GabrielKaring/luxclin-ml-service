@@ -10,7 +10,8 @@ dependencies = [
     "fastapi (>=0.115.0,<0.116.0)",
     "uvicorn[standard] (>=0.32.0,<0.33.0)",
     "pydantic (>=2.9.0,<3.0.0)",
-    "pydantic-settings (>=2.6.0,<3.0.0)",
+    "pydantic-settings (>=2.7.0,<3.0.0)",
+    "httpx (>=0.27.0,<0.28.0)",
 ]
 
 [project.urls]
@@ -21,11 +22,63 @@ packages = [{ include = "app" }]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.0"
-httpx = "^0.27.0"
+ruff = "^0.8.0"
+mypy = "^1.13.0"
+pytest-cov = "^6.0.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle
+    "F",     # pyflakes
+    "W",     # pycodestyle warnings
+    "I",     # isort
+    "N",     # pep8-naming
+    "UP",    # pyupgrade
+    "B",     # flake8-bugbear
+    "SIM",   # flake8-simplify
+    "S",     # flake8-bandit: segredo hardcoded, requisição sem timeout
+    "ASYNC", # chamada bloqueante dentro de função async
+    "T20",   # print, vetor clássico de PII em log
+    "RUF",   # regras do próprio ruff
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Dependência de rota do FastAPI é chamada no default do parâmetro por construção.
+"app/api/routes/**/*.py" = ["B008"]
+# assert é o idioma de asserção do pytest, não uma checagem de produção.
+"tests/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app", "tests"]
+
+[tool.pydantic-mypy]
+init_typed = true
+init_forbid_extra = true
+warn_required_dynamic_aliases = true
+
+[tool.coverage.run]
+source = ["app"]
+# Em modelo preditivo o ramo é o que decide (cold start, fallback, dado insuficiente),
+# e cobertura de linha superestima justamente esses trechos.
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+# exclude_also acrescenta ao padrão; exclude_lines o substituiria e desligaria o
+# "# pragma: no cover" sem avisar ninguém.
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]

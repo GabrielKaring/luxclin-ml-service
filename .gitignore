@@ -36,8 +36,7 @@ data/
 artifacts/
 mlruns/
 
-# Ferramentas locais / IDE
-.claude/
+# Caches e IDE
 .mypy_cache/
 .ruff_cache/
 .idea/

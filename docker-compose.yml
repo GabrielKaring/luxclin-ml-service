@@ -6,6 +6,9 @@ services:
       - "8001:8001"
     environment:
       ML_ENVIRONMENT: local
+      # Sem valor no repositório: quem quiser o /metrics local exporta a variável
+      # ou põe no .env. Vazio aqui significa /metrics em 503, nunca aberto.
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
     volumes:
       - ./app:/app/app:ro
     command:

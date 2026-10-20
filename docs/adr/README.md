@@ -1,0 +1,57 @@
+# Decisões de arquitetura (ADR)
+
+Cada arquivo registra **uma decisão**: o contexto que a exigiu, a decisão em si, as alternativas
+descartadas e as consequências, inclusive as ruins. ADR não é documentação de código: ele pode
+registrar decisão sobre o que ainda não foi escrito, e é isso que o separa de
+[`../arquitetura/`](../arquitetura/README.md), que só descreve o que existe.
+
+Um ADR aceito não é reescrito quando a realidade muda: ele é **substituído** por outro, que o cita e
+o marca como superado. O histórico da decisão é parte do valor.
+
+| # | Decisão | Tema |
+|---|---------|------|
+| 0001 | [Serviço de ML em repositório separado](0001-servico-de-ml-em-repositorio-separado.md) | Microsserviço Python, fora do monólito Laravel |
+| 0002 | [Acesso a dado externo isolado em gateway](0002-acesso-a-dado-externo-isolado-em-gateway.md) | Onde a chamada à feature store pode viver |
+| 0003 | [Identidade de um resultado e reprodutibilidade](0003-reprodutibilidade-de-treino-e-inferencia.md) | `model_version`, `feature_version` e `feature_date` |
+| 0004 | [Validação temporal e proibição de vazamento](0004-validacao-temporal-sem-vazamento.md) | Split para frente, sem informação do futuro |
+| 0005 | [Rastreabilidade de modelo](0005-rastreabilidade-de-modelo.md) | Os três eixos na resposta e no log |
+| 0006 | [Métrica de aceite declarada antes do treino](0006-metrica-de-aceite-antes-do-treino.md) | Corte definido antes, sempre contra baseline |
+| 0007 | [Sem análise estática externa](0007-sem-analise-estatica-externa.md) | `ruff`, `mypy` e cobertura no lugar do SonarCloud |
+| 0008 | [Métricas em JSON próprio](0008-metricas-em-json-proprio.md) | Sem Prometheus, e o que fazer com o path `/metrics` |
+| 0009 | [PII fora do log por allowlist e revisão](0009-pii-em-log-por-revisao.md) | Sem mascaramento por regex, e por quê |
+| 0010 | [Credencial de serviço no `/metrics`](0010-credencial-de-servico-no-metrics.md) | Token de serviço, e por que o `/health` fica aberto |
+| 0011 | [Erro de domínio para status HTTP](0011-erro-de-dominio-para-status-http.md) | O mapa de 400, 404, 502 e 504 na rota de negócio |
+| 0012 | [Data de corte como parâmetro de saída](0012-data-de-corte-como-parametro-de-saida.md) | Pedir snapshot por data antes de a fonte aceitar, e a guarda que torna isso seguro |
+| 0013 | [Contrato do vetor antes do conjunto de features](0013-contrato-do-vetor-antes-do-conjunto-de-features.md) | O que qualquer feature tem de respeitar para entrar no vetor |
+| 0014 | [Identidade conferida na resposta da fonte](0014-identidade-conferida-na-resposta-da-fonte.md) | O snapshot diz de quem é, e é conferido contra o pedido |
+| 0015 | [Supressão de célula pequena na propensão](0015-supressao-de-celula-pequena.md) | Ranking sobre poucos casos identifica paciente, e por isso não é divulgado |
+| 0016 | [Contrato do histórico no vetor de propensão](0016-contrato-do-historico-no-vetor-de-propensao.md) | O que o histórico do paciente tem de respeitar para entrar no vetor |
+| 0017 | [Contrato da restrição clínica por procedimento](0017-contrato-da-restricao-clinica-por-procedimento.md) | Como a contraindicação por idade atravessa, e por que a falha é fechada |
+| 0018 | [Tradução de erro extraída para a borda](0018-traducao-de-erro-extraida-para-a-borda.md) | O mapa do 0011 saiu da rota, e a errata do que isso envelheceu |
+| 0019 | [Lista de tokens para rotação sem janela](0019-lista-de-tokens-para-rotacao-sem-janela.md) | Mais de um token de serviço aceito, e o formato do segredo |
+| 0020 | [Modelo de próximo procedimento por coorte etária](0020-modelo-de-proximo-procedimento-por-coorte.md) | Confiança, lift, os dois pisos e o corte hit@3 contra a popularidade da faixa |
+
+Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
+treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
+nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005, o
+0017 e o 0020 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na propensão
+servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e ligá-lo espera o
+catálogo declarado e a decisão sobre a vigência da regra clínica; o modelo do 0020 é servido pelas
+rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a popularidade da faixa, que ele fixou
+antes das rotas como o 0006 exige, ainda não foi medida. Todos valem como contrato para as
+histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem
+estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
+`app/gateways/feature_store.py`, consumido pela rota de features.
+
+Os ADRs 0007 a 0012, o 0014, o 0015, o 0018 e o 0019 são de outra natureza: decidem sobre código que
+**já existe**. O ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o
+0011, o 0012 e o 0014 da US-ML-001, junto da rota que eles descrevem; o 0015 veio da US-ML-006, com
+a supressão que `rank_procedures` aplica; o filtro do 0017 veio da US-ML-007, atrás de
+`ML_PROPENSITY_CLINICAL_FILTER_ENABLED`; o 0019 veio da LUX-244, com a lista de tokens que a
+rotação do segredo exige. Eles registram por que o serviço recusa análise estática externa, por que
+as métricas não são Prometheus, por que o log não mascara texto, como erro de domínio — do gateway
+ou da própria camada de serviço — vira status HTTP, por que a data de corte foi escolhida deste lado
+antes de a fonte aceitá-la, por que a identidade declarada pela fonte é conferida contra o pedido em
+vez de copiada dele e por que o token de serviço é uma lista. Cada um nomeia o que obrigaria a
+revisitá-lo: o 0007 e o 0008 dizem o que os substituiria, e o 0009 nomeia o ponto em que o risco
+muda de tamanho.

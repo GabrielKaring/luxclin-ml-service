@@ -5,7 +5,7 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 
 ## Stack
 
-- Python 3.12+ · FastAPI · Uvicorn
+- Python 3.11+ · FastAPI · Uvicorn
 - Poetry para dependências e empacotamento
 - Docker / Docker Compose
 
@@ -13,12 +13,14 @@ FastAPI, isolado do monólito Laravel e com deploy próprio.
 
 ```
 app/
-  api/routes/    # rotas HTTP (camada de entrega)
-  core/          # configuração e dependências transversais (multi-tenant)
-  services/      # regras de aplicação
-  models/        # schemas Pydantic e, adiante, modelos de ML
-docs/adr/        # decisões de arquitetura versionadas
-tests/           # testes automatizados
+  api/routes/      # rotas HTTP (camada de entrega)
+  core/            # configuração, multi-tenant, log, contexto e tratamento de erro
+  services/        # regras de aplicação
+  gateways/        # acesso a fonte externa, hoje a feature store
+  models/          # schemas Pydantic e, adiante, modelos de ML
+docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
+docs/adr/          # decisões de arquitetura versionadas
+tests/             # testes automatizados
 ```
 
 ## Setup local
@@ -49,11 +51,224 @@ Resposta esperada (HTTP 200):
 }
 ```
 
+O `docker-compose.yml` é só de desenvolvimento. A imagem de produção é a mesma do `Dockerfile`, e o
+caminho dela até a VPS está em [08-pipeline-de-deploy.md](docs/arquitetura/08-pipeline-de-deploy.md).
+
 ## Testes
 
 ```bash
-poetry run pytest
+poetry run pytest         # suíte
+poetry run pytest --cov   # suíte com relatório de cobertura (mínimo de 85%)
 ```
+
+## Qualidade
+
+```bash
+poetry run ruff check .            # lint
+poetry run ruff format .           # formata os arquivos
+poetry run ruff format --check .   # só verifica a formatação, sem reescrever
+poetry run mypy                    # type-check estrito
+```
+
+O CI (`.github/workflows/ci.yml`) roda os comandos de **verificação** a cada push e pull request
+para `main` e `develop`: `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` e
+`poetry check --lock`. O build reprova se qualquer um deles falhar, inclusive por cobertura abaixo
+de 85%. O `ruff format` sem `--check` reescreve arquivos e por isso é só local.
+
+Não há análise estática externa neste serviço, e isso é decisão registrada: veja o
+[ADR 0007](docs/adr/0007-sem-analise-estatica-externa.md).
+
+## Rotas
+
+| Rota | Tenant | Credencial | O que devolve |
+| --- | --- | --- | --- |
+| `GET /health` | não exige | aberta | `status`, `service`, `version` e `environment` |
+| `GET /metrics` | não exige | `Authorization: Bearer <ML_SERVICE_TOKEN>` | identidade do serviço e `uptime_seconds` do processo |
+| `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
+| `GET /api/ml/procedure-propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band`, `low_confidence` e a evidência agregada de cada recomendação |
+| `GET /api/ml/procedure-propensity?age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente, com a mesma evidência agregada por recomendação |
+| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas, os três eixos de identidade, `age_band` e `low_confidence` |
+| `GET /api/ml/next-procedure?procedure_id=&age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | as sequências que partem de um procedimento numa faixa etária da clínica, com `confidence`, `lift`, os percentis de dias e a evidência agregada de cada uma |
+
+As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
+do serviço, não de dado de clínica. As de features, de propensão e de próximo procedimento são de
+negócio e dependem das duas coisas, tenant e credencial de serviço, como manda
+[02-multi-tenancy.md](docs/arquitetura/02-multi-tenancy.md).
+
+Nas duas rotas de propensão, `low_confidence` falso promete sempre a mesma coisa: o ranking servido é
+do recorte etário pedido **e** tem pelo menos `ML_PROPENSITY_MIN_SAMPLE` casos por trás. O que muda é
+o que o verdadeiro significa.
+
+Na do paciente ele diz que o ranking **não** é da faixa dele, o que acontece em três situações: a
+idade não casou em faixa nenhuma (ausente, fora do plausível, abaixo da primeira faixa, ou acima da
+última quando ela for fechada), a faixa casou mas a fonte não tem agregado dela, ou tem mas com
+amostra abaixo do mínimo. Nas três a resposta recai no agregado geral da clínica e `age_band` vem
+nulo; `missing_age` separa a primeira das outras duas, dizendo que a fonte não trouxe idade
+utilizável para este paciente. Se a clínica não tiver nem o agregado geral, a resposta ainda é
+`200`, com `recommendations` vazio: ausência de base para recomendar não é erro do chamador.
+
+Antes de tudo isso vem uma guarda dura: idade abaixo de `ML_PROPENSITY_MIN_AGE` não recebe
+recomendação nenhuma, e a resposta sai com `below_minimum_age` verdadeiro e `recommendations` vazio,
+sem sequer consultar agregado. É a parte da RN 03 que não depende de saber quais procedimentos são
+restritos a adultos — esse metadado ainda não tem fonte neste serviço, então a guarda é grossa de
+propósito. Ela depende de a fonte expor `age_band_years`, que não é a idade em anos e sim o limite
+inferior da faixa etária da paciente (0 para menor de idade, 18, 25, 35, 45, 55 e 65): com
+`ML_PROPENSITY_MIN_AGE` fora desses limites, a guarda barra a faixa inteira do mínimo, inclusive
+quem já o alcançou. Paciente sem idade não é barrado por ela e cai no agregado geral, como qualquer
+um sem faixa. Idade que a fonte devolveu acima do plausível também não barra — cai no geral —, mas
+idade negativa barra, por ser menor que o mínimo, o que é o lado conservador de errar. Com
+`below_minimum_age` verdadeiro as outras flags não afirmam nada sobre ranking, porque não houve
+ranking: `low_confidence` vem falso e nenhum agregado chega a ser consultado.
+
+Com `ML_PROPENSITY_CLINICAL_FILTER_ENABLED` ligado, a rota do paciente ainda tira do ranking todo
+procedimento cuja faixa de idade permitida (`min_age`/`max_age`, que a fonte manda por procedimento)
+não contém a faixa etária inteira da paciente. A exigência é a faixa inteira porque a idade
+conhecida é a faixa: um procedimento vetado a partir dos 60 sai para toda a faixa `55-64`, inclusive
+para quem tem 58. Procedimento sem `min_age` tem a restrição não declarada e sai para todas; o
+liberado para qualquer idade é o que o cadastro marca com `min_age` zero, o único que chega a
+paciente sem faixa. O filtro só remove, sem recalcular o percentual dos que ficam, e a resposta não
+diz o que foi removido. A rota de faixa etária não filtra, porque serve a coorte e não uma paciente.
+Desligado, o padrão, nenhuma das duas rotas filtra.
+
+Cada recomendação carrega a evidência que a sustenta: o percentual da faixa que realizou aquele
+procedimento, o tamanho da amostra por trás dele e uma frase pronta para a tela. Só agregado, nunca
+dado de outra paciente. Abaixo de `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` a célula **não sai de forma
+alguma** — nem evidência, nem `propensity_score` —, porque "100% das 2 pacientes de 65 anos ou mais"
+deixa de ser estatística e vira dado de saúde de gente identificável, e o score sozinho diria o
+mesmo. O porquê está no [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md).
+
+Na de faixa etária não há recaída nenhuma — quem pede a faixa recebe a faixa — e o verdadeiro diz só
+que a faixa pedida tem amostra curta. A faixa precisa estar em `ML_AGE_BANDS`: rótulo fora da
+configuração responde `400` sem sequer consultar a fonte, e clínica sem agregado para aquela faixa
+responde `404`, em vez de um ranking vazio sem identidade.
+
+As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
+snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
+que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
+parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
+voltou: corte anterior ao vigente responde `502`, em vez de servir o mais recente como se fosse do
+dia pedido. Corte posterior ao vigente responde `200`, e corretamente, porque o vigente naquela
+data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado está no
+[ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md).
+
+Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
+fonte fora do ar ou respondendo fora do contrato responde `502` e fonte que estourou o tempo de
+espera responde `504`. Também responde `502` o snapshot que **não corresponde ao pedido**: o serviço
+confere a clínica e o cliente declarados pela fonte contra os que foram pedidos, e recusa em vez de
+servir o vetor de outra pessoa rotulado com o identificador pedido. Na propensão a mesma conferência
+vale para o agregado, que é recusado quando vem de outra clínica, de outra faixa, de outra
+`feature_version` ou de uma `feature_date` posterior à do snapshot. O mapa inteiro está no
+[ADR 0011](docs/adr/0011-erro-de-dominio-para-status-http.md). Histórico abaixo de
+`ML_FEATURE_MIN_HISTORY_DAYS` responde `200` com `insufficient_data` verdadeiro e nenhum valor, em
+vez de imputar número sobre a média da população.
+
+As duas rotas de próximo procedimento servem a regra de associação do
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), `age-band-sequence-0.1.0`,
+lida da rota `procedure-sequences` da feature store. Para um procedimento X, cada procedimento Y que
+as pacientes da coorte fizeram depois vira uma sugestão com `confidence` (das que fizeram X, a
+fração que fez Y dentro do horizonte), `lift` (quanto ter feito X aumenta a chance de fazer Y,
+comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
+sai por `confidence` decrescente, com desempate pelo `procedure_id`.
+
+A coorte é a da faixa quando ela tem pelo menos `ML_NEXT_PROCEDURE_MIN_SUPPORT` pacientes; abaixo
+disso, ou sem linha na fonte, a resposta recai no geral da clínica com `low_confidence` verdadeiro e
+`age_band` nulo, nas duas rotas. Sequência com menos pacientes que esse piso não vira sugestão. O
+piso de divulgação da propensão também vale aqui: coorte abaixo de
+`ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` não publica sugestão nenhuma, sequência abaixo dele também não
+sai, e o `lift` vem nulo quando a base de comparação da faixa fica abaixo dele, porque junto com a
+`confidence` ele deixaria calcular essa base. Na rota por faixa, `cohort_size` vem nulo abaixo do
+mesmo piso.
+
+Na do paciente, o último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
+snapshot. A faixa, `missing_age`, a guarda de `ML_PROPENSITY_MIN_AGE` e o filtro de restrição
+clínica funcionam como na propensão. A janela sai em datas, contadas a partir do último
+procedimento: `expected_from`, `expected_on` e `expected_to` são a data dele somada aos três
+percentis, arredondados para o dia mais próximo (30,5 dias viram 31). `window_status` situa a
+`feature_date` do snapshot nessa janela (`upcoming`, `open` ou `overdue`), e nunca o relógio.
+Paciente sem nenhum procedimento no snapshot responde `200` com `last_procedure` nulo e nenhuma
+sugestão. Se a clínica não tiver agregado nem para o geral, ou se a paciente estiver abaixo de
+`ML_PROPENSITY_MIN_AGE`, a resposta também é `200`: `last_procedure` vem preenchido, com
+`procedure_name` nulo, porque o nome só chega pelo agregado, e a lista vem vazia. `low_confidence`
+só vem verdadeiro quando foi o geral que se serviu. Se nada foi servido, ele vem falso.
+
+A rota por faixa descreve a coorte e não filtra por restrição clínica. `procedure_id` fora de forma
+e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faixa não pode ser
+servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
+com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
+procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agregado de outra
+`feature_version` ou de `feature_date` posterior à do snapshot.
+
+O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
+processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
+janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
+
+## Token de serviço: geração e rotação
+
+`ML_SERVICE_TOKEN` aceita **mais de um token**, separados por vírgula, e qualquer um deles
+autentica. Fora de uma rotação em andamento a variável carrega um token só. A decisão está no
+[ADR 0019](docs/adr/0019-lista-de-tokens-para-rotacao-sem-janela.md).
+
+### Gerar o segredo
+
+```bash
+openssl rand -hex 32
+```
+
+São 64 caracteres hexadecimais, com 256 bits de entropia. Use esse formato e não invente outro: um
+token hexadecimal nunca contém vírgula, que é o separador da lista. Um segredo com vírgula seria
+lido como dois tokens, e nenhum dos dois pedaços bateria com o que o chamador envia. Sem `openssl`
+à mão, `python -c "import secrets; print(secrets.token_hex(32))"` gera o mesmo formato.
+
+O valor vive só na configuração de cada ambiente: no `.env` local, que o `.gitignore` bloqueia, e no
+gerenciador de segredos do deploy. Ele nunca entra no git, nem em `.env.example`, nem em teste,
+nem em `docker-compose.yml`. Quem guardar o mesmo valor do lado do Laravel não deve confundi-lo
+com o `ML_FEATURE_STORE_TOKEN`, que lá já existe e é a credencial do sentido oposto: a que este
+serviço apresenta à feature store.
+
+### Trocar o segredo sem janela de falha
+
+O serviço lê a variável uma vez, na subida do processo (`get_settings` guarda o `Settings` em
+cache), então cada etapa abaixo só vale depois de um restart ou deploy do lado que mudou. Em
+produção, "publicar e reiniciar" o serviço de ML é trocar o secret `ML_ENV` do repositório e
+publicar: o `ml.env` só é reescrito numa publicação, como explica
+[08-pipeline-de-deploy.md](docs/arquitetura/08-pipeline-de-deploy.md#o-mlenv).
+
+1. **Gere o token novo** com o comando acima.
+2. **Publique o novo ao lado do antigo no serviço de ML:** `ML_SERVICE_TOKEN=<antigo>,<novo>`, e
+   reinicie. A partir daqui os dois autenticam, e nenhuma chamada é recusada por token.
+3. **Troque o token em cada chamador configurado** para o novo, e faça o deploy de cada um. Os
+   chamadores são o backend Laravel, que manda o valor do `ML_SERVICE_TOKEN` do `.env` dele nas
+   chamadas às rotas de `/api/ml`, e o monitoramento que lê o `/metrics`. No backend em produção, o
+   `.env` vem do secret `BACKEND_ENV` do repositório dele, publicado pelo pipeline de lá. Chamador
+   esquecido aqui passa a receber `401` no passo 5.
+4. **Confirme que as chamadas passam com o novo.** A chamada com o token novo responde `200`:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <novo>" <url-do-servico>/metrics
+   ```
+   O serviço não registra qual dos tokens da lista autenticou cada chamada, de propósito, para o
+   log não carregar nada derivado do segredo. Por isso, a prova de que nenhum chamador ficou com o
+   antigo é a configuração de cada um deles, conferida no passo 3, e não o log.
+5. **Remova o antigo:** `ML_SERVICE_TOKEN=<novo>`, e reinicie. A mesma chamada com o token antigo
+   passa a responder `401`. Acompanhe o log do serviço logo depois: a linha
+   `Credencial de serviço inválida.` aparecendo é chamador que ficou para trás.
+
+Se algo der errado no meio do caminho, volte ao passo 2: enquanto os dois tokens estiverem na lista,
+qualquer chamador funciona com qualquer um deles.
+
+## Contexto de requisição
+
+Toda resposta traz o header `X-Request-Id`, inclusive a de erro. O serviço reaproveita o valor que
+o cliente enviar nesse header quando ele couber em `[A-Za-z0-9._-]` com até 64 caracteres, e gera um
+UUID no lugar quando não enviar ou quando o valor não couber. O mesmo id aparece em cada linha de
+log daquela requisição.
+
+## Erro não tratado
+
+Exceção que escapa de uma rota vira `500` com corpo genérico: `detail` e o `request_id` da
+requisição, que é o que liga a resposta do cliente à linha de log do servidor. O tipo e a mensagem
+da exceção só entram no corpo quando `ML_ENVIRONMENT=local`; em qualquer outro ambiente ficam
+apenas no log, porque contam ao chamador como o serviço é por dentro. O stack trace nunca vai para
+a resposta.
 
 ## Configuração
 
@@ -62,7 +277,19 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `ML_ENVIRONMENT` | `local` | Ambiente de execução. |
+| `ML_LOG_LEVEL` | `INFO` | Nível mínimo do log: `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
 | `ML_FEATURE_STORE_URL` | `http://localhost:8000/api/internal/feature-store` | Origem das features. |
+| `ML_FEATURE_STORE_TIMEOUT_SECONDS` | `5.0` | Teto de espera, em segundos, de cada chamada à feature store. |
+| `ML_FEATURE_MIN_HISTORY_DAYS` | `90` | Janela histórica mínima para o vetor ser utilizável. Abaixo dela, a resposta declara dado insuficiente. |
+| `ML_FEATURE_MIN_COMPLETENESS` | `0.8` | Fração mínima das features sempre preenchidas que chegaram com valor. Abaixo dela, a completude é logada como aviso; em `0`, o aviso fica desligado. |
+| `ML_FEATURE_STORE_TOKEN` | vazio | Credencial enviada à feature store. Vazia, a chamada sai sem `Authorization`. |
+| `ML_SERVICE_TOKEN` | vazio | Tokens aceitos do chamador interno, separados por vírgula; qualquer um autentica. Mais de um só durante a [rotação](#trocar-o-segredo-sem-janela-de-falha). Vazio, ou só com vírgulas e espaços, `/metrics` e as rotas de `/api/ml` respondem `503`. |
+| `ML_PROPENSITY_MIN_SAMPLE` | `30` | Casos mínimos na faixa para o ranking dela ser considerado sustentado. Abaixo disso, a rota do paciente recai no agregado da clínica e a de faixa etária serve a própria faixa; as duas marcam `low_confidence` verdadeiro. |
+| `ML_PROPENSITY_MIN_AGE` | `18` | Idade mínima para receber recomendação. Abaixo dela a resposta vem sem nenhuma, com `below_minimum_age` verdadeiro e sem consultar agregado. Acima de `100` derruba o serviço no boot. |
+| `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` | `10` | Amostra mínima para uma célula ser divulgada. Abaixo dela a resposta vem sem recomendação nenhuma, pelo [ADR 0015](docs/adr/0015-supressao-de-celula-pequena.md). |
+| `ML_PROPENSITY_CLINICAL_FILTER_ENABLED` | `false` | Liga o filtro por restrição de idade de cada procedimento na rota do paciente, pelo [ADR 0017](docs/adr/0017-contrato-da-restricao-clinica-por-procedimento.md). Procedimento sem `min_age` no cadastro sai da lista, então só ligar com o catálogo inteiro declarado e com a vigência da regra clínica decidida, como o ADR exige. |
+| `ML_NEXT_PROCEDURE_MIN_SUPPORT` | `20` | Pacientes distintas mínimas para uma sequência X→Y virar sugestão de próximo procedimento, e para a coorte de uma faixa ser servida em vez do geral da clínica, pelo [ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md). Independente do piso de divulgação. |
+| `ML_AGE_BANDS` | `18-24,25-34,35-44,45-54,55-64,65+` | Faixas etárias da propensão, em ordem crescente e contíguas; só a última pode ser aberta (`65+`) e nenhum limite passa de `100`, acima do qual não há volume que sustente a recomendação. Vale para o serviço inteiro: não há override por clínica. Limite fora disso derruba o serviço no boot. |
 
 ## Fronteiras do serviço
 
@@ -73,5 +300,16 @@ Variáveis de ambiente com prefixo `ML_` (veja `.env.example`):
 - Nenhum dado sensível ou PII é versionado ou registrado em log.
 - Deploy independente do backend Laravel.
 
-Detalhes e alternativas avaliadas em
-[`docs/adr/0001-servico-de-ml-em-repositorio-separado.md`](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
+Os padrões do serviço, com o porquê de cada decisão, estão em
+[`docs/arquitetura/`](docs/arquitetura/README.md). As decisões de arquitetura ficam em
+[`docs/adr/`](docs/adr/), a começar pela
+[escolha de microsserviço em repositório separado](docs/adr/0001-servico-de-ml-em-repositorio-separado.md).
+
+## Requisitos
+
+A especificação de requisitos do sistema é mantida no repositório do backend:
+[`luxclin-backend/docs/requisitos`](https://github.com/GabrielKaring/luxclin-backend/tree/develop/docs/requisitos).
+Os requisitos da análise preditiva, que este serviço atende, estão no módulo 13 dos
+[requisitos funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/01-requisitos-funcionais.md)
+e na seção do serviço de análise preditiva dos
+[requisitos não funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/03-requisitos-nao-funcionais.md).
