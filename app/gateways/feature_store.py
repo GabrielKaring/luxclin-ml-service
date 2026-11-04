@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel
 
 from app.core.config import Settings
+from app.models.evaluation import EvaluationUnitsSnapshot
 from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AGE_BAND_PATTERN, AgeBandPropensitySnapshot
@@ -44,6 +45,10 @@ class FeatureStoreTimeoutError(FeatureStoreUnavailableError):
 
 class ClientNotFoundError(FeatureStoreError):
     """A fonte não conhece esse cliente nesta clínica."""
+
+
+class FeatureDateNotMaterializedError(FeatureStoreError):
+    """A fonte não tem snapshot da clínica materializado nessa data de corte."""
 
 
 class InvalidIdentifierError(FeatureStoreError):
@@ -101,6 +106,19 @@ class HttpFeatureStoreGateway:
             return None
         return self._to_model(response, ProcedureSequenceSnapshot)
 
+    async def fetch_evaluation_units(
+        self, *, tenant_id: str, feature_date: date
+    ) -> EvaluationUnitsSnapshot:
+        _require_identifier(tenant_id, "tenant_id")
+        response = await self._request(
+            self._evaluation_units_url(), self._headers(tenant_id), self._params(feature_date)
+        )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise FeatureDateNotMaterializedError(
+                "Feature store sem snapshot da clínica materializado nessa data."
+            )
+        return self._to_model(response, EvaluationUnitsSnapshot)
+
     async def _request(
         self, url: str, headers: dict[str, str], params: dict[str, str]
     ) -> httpx.Response:
@@ -141,6 +159,10 @@ class HttpFeatureStoreGateway:
     def _sequences_url(self) -> str:
         base = self._settings.feature_store_url.rstrip("/")
         return f"{base}/procedure-sequences"
+
+    def _evaluation_units_url(self) -> str:
+        base = self._settings.feature_store_url.rstrip("/")
+        return f"{base}/evaluation-units"
 
     def _params(self, feature_date: date | None) -> dict[str, str]:
         if feature_date is None:
