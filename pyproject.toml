@@ -55,12 +55,15 @@ select = [
 "app/api/routes/**/*.py" = ["B008"]
 # assert é o idioma de asserção do pytest, não uma checagem de produção.
 "tests/**/*.py" = ["S101"]
+# O SQL da massa de desenvolvimento só interpola valores gerados pelo próprio script, escapados por
+# `_literal`; nada vem de entrada externa.
+"scripts/dev/**/*.py" = ["S608"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "tests"]
+files = ["app", "tests", "scripts"]
 
 [tool.pydantic-mypy]
 init_typed = true

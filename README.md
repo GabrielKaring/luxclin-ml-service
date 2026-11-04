@@ -21,6 +21,7 @@ app/
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
+scripts/dev/       # ferramentas só de desenvolvimento, fora da imagem
 tests/             # testes automatizados
 ```
 
@@ -296,6 +297,82 @@ dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de pacien
 | `0` | O relatório saiu inteiro. Vale também para gate reprovado ou não avaliado, porque o resultado é dado e não falha. |
 | `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; ou falha da feature store. |
 | `2` | Argumento ausente ou inválido. |
+
+## Massa de holdout para desenvolvimento
+
+`scripts/dev/holdout_mass.py` gera a massa sintética em que a v0.2 do próximo procedimento é medida
+pelo protocolo de holdout do
+[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md) §6. **É só de
+desenvolvimento.** O script escreve por SQL no Postgres local do backend, a única exceção à
+fronteira do serviço, declarada no ADR 0022 §7. Ele fica fora de `app/`, nada do serviço o importa,
+e ele não entra na imagem.
+
+O script é Python puro, sem dependência, e não fala com o banco: ele imprime o SQL em stdout, e
+quem roda o `psql` é o operador. O SQL cria 2 ou 3 clínicas novas, marcadas no nome como "Holdout
+sintético ML" e "(não representa clínica real)", com documento `SINT-<semente>-<n>`. Cada clínica
+tem assinatura premium manual, profissionais, procedimentos e pacientes com histórico de T − 380
+dias até T + 195 dias. Uma parte das pacientes fica sem data de nascimento. Os e-mails ficam no
+domínio `holdout-ml.test`, e o CPF fica nulo. O padrão de sucessor plantado é outro que o do seeder
+do backend: outros mapas X→Y, o corte de idade em 45 anos e outra proporção de seguir o padrão.
+
+**Guarda.** Quem barra o banco errado é o próprio SQL, e não o script, que não sabe onde o SQL vai
+ser aplicado. Tudo entra numa transação só, e antes de gravar qualquer linha o SQL recusa e aborta
+quando:
+
+- o `current_user` não é `sail`, o usuário do Postgres local do Sail;
+- a conexão chegou por rede a um endereço que não é loopback (`inet_server_addr()` fora de
+  `127.0.0.0/8` e de `::1`). Por socket ou por loopback, a guarda passa;
+- alguma clínica da semente já existe;
+- o papel global `client` não existe.
+
+Nos quatro casos nada é gravado. Por isso o `psql` roda dentro do container do Postgres, por
+socket, como no roteiro abaixo. Pela rede do compose, a partir de outro container, a guarda recusa.
+
+A mesma semente e o mesmo T geram o mesmo SQL e os mesmos `tenant_id`, qualquer que seja a data de
+hoje.
+
+**Parâmetros.**
+
+| Opção | Padrão | O que é |
+| --- | --- | --- |
+| `--cutoff` | obrigatório | T, no formato `AAAA-MM-DD`. O histórico vai até T + 195 dias, que precisa ser anterior a hoje. |
+| `--seed` | `20261231` | semente da massa, de 1 a 99999999 |
+| `--clinics` | `3` | número de clínicas, `2` ou `3` |
+| `--today` | a data de hoje | hoje, só para conferir que T + 195 dias já passou |
+
+O resumo vai para stderr: a semente, T, a janela do desfecho e, por clínica, o `tenant_id`, as
+pacientes, as sem nascimento, as unidades de avaliação em T, os atendimentos e quantas coortes
+(faixa, procedimento) têm 20 pacientes ou mais. Parâmetro recusado sai com código `2`, sem SQL.
+
+**Roteiro**, da raiz deste repositório e com o backend local de pé:
+
+1. Gerar o SQL. Guarde os `tenant_id` que saem em stderr.
+
+```bash
+python3 -m scripts.dev.holdout_mass --cutoff 2026-04-18 > /tmp/holdout.sql
+```
+
+2. Aplicar no Postgres do backend, dentro do container dele, como `sail`. O banco é o
+   `DB_DATABASE` do `.env` do backend. A última linha do SQL roda o `ANALYZE` de `users`,
+   `model_has_roles`, `procedures` e `appointments` depois do `COMMIT`. Sem ele, a rota de unidades
+   de avaliação fica lenta até o autovacuum passar.
+
+```bash
+docker compose -f <backend>/docker-compose.yml exec -T pgsql \
+  psql -U sail -d <DB_DATABASE> < /tmp/holdout.sql
+```
+
+3. Materializar T, no backend:
+
+```bash
+sail artisan ml:build-features --date=2026-04-18
+```
+
+4. Medir, pelo comando da [avaliação offline](#avaliação-offline-do-próximo-procedimento), com um
+   `--tenant-id` para cada clínica gerada.
+
+Para gerar de novo com a mesma semente, recrie o banco do backend antes. Para outra massa, use
+outra semente.
 
 ## Token de serviço: geração e rotação
 

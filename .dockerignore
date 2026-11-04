@@ -13,6 +13,7 @@
 coverage.xml
 htmlcov
 tests
+scripts
 docs
 .env
 .env.*

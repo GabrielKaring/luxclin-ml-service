@@ -61,8 +61,9 @@ tem linha na fonte ou quando a paciente não tem idade.
   procedimento**, também por `confidence` decrescente e com o mesmo desempate. Procedimento que já
   veio da faixa não se repete: ele fica com a faixa, e a regra do geral para ele é descartada.
 - **O geral só é buscado quando vai ser usado:** com a faixa servida, o agregado do geral só é
-  pedido à fonte quando a lista da faixa sai com menos de três regras. Um geral que não completaria
-  nada não pode recusar a resposta pela conferência de identidade abaixo.
+  pedido à fonte quando a lista da faixa sai com menos de três regras. Um geral **não buscado**,
+  porque a faixa já fechou a lista, não pode recusar a resposta pela conferência de identidade
+  abaixo. O geral buscado passa pela conferência mesmo que, no fim, não complete nada.
 - **Faixa não servida:** entra só o geral, como na v0.1.
 - **Os mesmos critérios para as duas coortes:** os pisos de robustez e de privacidade dos itens 2 e
   3 do 0020, o filtro clínico do ADR [0017](0017-contrato-da-restricao-clinica-por-procedimento.md),
@@ -179,9 +180,16 @@ massa do holdout é uma exceção declarada, e só ele:
 - escreve por SQL no Postgres **local** do backend, e só para gerar massa sintética;
 - fica em `scripts/dev/`, fora do pacote `app/`. Nada do serviço o importa, e ele não entra na
   imagem, que copia só `app/`;
-- recusa host que não seja local;
 - só acrescenta clínicas novas, e recusa rodar se as clínicas da semente já existirem;
 - nunca roda contra produção.
+
+Quem barra o banco errado é uma guarda no próprio SQL, e não o script, que só imprime o SQL e não
+sabe onde o operador vai aplicá-lo. No começo da transação, antes de gravar qualquer linha, o SQL
+recusa e aborta em dois casos: o `current_user` não é `sail`, o usuário do Postgres local do Sail;
+ou a conexão chegou por rede a um endereço que não é loopback (`inet_server_addr()` fora de
+`127.0.0.0/8` e de `::1`), o que só a conexão por socket ou por loopback evita. As duas condições
+valem juntas. A primeira barra o `psql` aberto por socket num servidor cujo usuário é outro, como o
+`luxclin` do exemplo de produção; a segunda, o `sail` alcançado pela rede.
 
 O script **não altera** o seeder do backend. O que fica versionado neste repositório é o script,
 determinístico pela semente, junto do modelo que a massa dele mede, para que o histórico da melhoria
@@ -209,11 +217,13 @@ massa pelas rotas da feature store, como lê qualquer clínica.
 
 ## Consequências
 
-**Positivas:** a lista deixa de sair curta pela falta de suporte dentro da faixa, que é a causa da
-perda que o diagnóstico encontrou, quando o geral tem regras e a diferença entre as coortes passa no
-piso de divulgação; abaixo disso, ela continua curta, pela guarda do item 1; cada sugestão diz de
-que coorte veio; e o aceite é medido numa massa que não guiou o desenho, com o corte escrito antes,
-como o 0006 exige.
+**Positivas:** a falta de suporte dentro da faixa, que é a causa da perda que o diagnóstico
+encontrou, deixa de encurtar a lista na medida em que o geral tem regras para procedimentos que a
+faixa não trouxe e a diferença entre as coortes passa no piso de divulgação. A lista continua
+curta quando a diferença fica abaixo do piso, pela guarda do item 1, e quando as regras do geral
+repetem as da faixa ou não bastam para chegar a três, porque o que veio da faixa não se repete;
+cada sugestão diz de que coorte veio; e o aceite é medido numa massa que não guiou o desenho, com o
+corte escrito antes, como o 0006 exige.
 
 **Negativas:** a sugestão do geral para uma paciente com faixa é uma aproximação. Ela descreve as
 pacientes atendidas da clínica, e não as da idade dela. A coorte geral continua sendo a média que o
