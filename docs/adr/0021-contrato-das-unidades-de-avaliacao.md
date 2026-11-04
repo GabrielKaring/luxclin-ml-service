@@ -221,7 +221,11 @@ o `404` a interrompe por inteiro em vez de devolver um resultado parcial.
   (`FeatureSnapshotRepository::versionOn` no backend). A unicidade de `ml_feature_snapshots` é
   (`clinic_id`, `client_id`, `feature_date`), e a versão é coluna da linha: se um rebuild em T cair
   numa troca de versão, as unidades podem carregar vetores de versões diferentes sob um rótulo só.
-  Não é vazamento, é risco de rótulo, e a mitigação é rodar `ml:build-features --date=T` inteiro com
-  uma versão só.
+  Não é vazamento, é risco de rótulo. Rodar `ml:build-features --date=T` inteiro com uma versão só
+  reduz o risco e não o elimina: o rebuild grava o snapshot por upsert e não apaga o de quem deixou
+  de ser elegível desde a rodada anterior (seção "Reprocesso e limpeza" de
+  `docs/arquitetura/16-feature-store-ml.md` no backend), e a rota lê todas as linhas da clínica em T
+  (`FeatureSnapshotRepository::onDate`). A linha antiga continua lá com a versão anterior, e a
+  paciente dela, se voltou no horizonte, entra como unidade sob o rótulo da versão nova.
 - A avaliação usa um corte único. Não há janela deslizante, então um resultado diz como o modelo se
   saiu em T, e não como ele se sai ao longo do tempo.

@@ -273,8 +273,8 @@ excluída por não ter último procedimento. Com `--verbose`, sai também o `INF
 servida, dois por unidade avaliada, um por lado, e um por unidade excluída por não ter último
 procedimento, que também passa pelo modelo, além do de cada clínica avaliada. Também sai a linha
 `HTTP Request: GET <url> ...` do `httpx` a cada requisição à feature store, com a URL e os parâmetros
-dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de paciente. O `ML_LOG_LEVEL` não vale para o
-comando.
+dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de paciente. O
+`ML_LOG_LEVEL` não vale para o comando.
 
 **Códigos de saída:**
 

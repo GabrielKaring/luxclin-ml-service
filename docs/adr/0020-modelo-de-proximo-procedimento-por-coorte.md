@@ -220,9 +220,9 @@ nenhuma.
 | Beta | `avaliavel` | 269 | 0,5799 (156/269) | 0,5204 (140/269) | 1,1143 | 79 / 52 |
 | Gama | `sem_avaliacao` | 18 | 0,0000 (0/18) | 0,6111 (11/18) | sem razão | 18 / 18 |
 
-**Gate: reprovado.** O p10 pelo nearest-rank, sobre n = 2 clínicas avaliáveis, é o ⌈0,1·n⌉-ésimo menor
-valor; como ⌈0,2⌉ = 1, é a menor razão: 1,1143, abaixo de 1,3. A Beta é a clínica abaixo do corte. Nenhuma clínica
-avaliável ficou abaixo do baseline.
+**Gate: reprovado.** O p10 pelo nearest-rank, sobre n = 2 clínicas avaliáveis, é o ⌈0,1·n⌉-ésimo
+menor valor; como ⌈0,2⌉ = 1, é a menor razão: 1,1143, abaixo de 1,3. A Beta é a clínica abaixo do
+corte. Nenhuma clínica avaliável ficou abaixo do baseline.
 
 O que o número diz, e só sobre esta massa:
 
@@ -235,8 +235,9 @@ O que o número diz, e só sobre esta massa:
 - **A Gama.** O modelo zera, com 0 de 18, e as 18 respostas saem com `low_confidence`, servidas
   pelo geral da clínica. A leitura coerente com o item 2 é que nenhuma regra saiu do geral, seja
   porque ele ficou abaixo do piso de robustez, seja porque, acima dele, nenhum par alcançou o suporte
-  mínimo. O relatório não diz qual dos dois foi. É o caso da clínica pequena das consequências. A clínica é declarada sem avaliação e fica fora do gate, e o 11 de 18 do
-  baseline não entra em nenhuma razão.
+  mínimo. O relatório não diz qual dos dois foi. É o caso da clínica pequena das consequências. A
+  clínica é declarada sem avaliação e fica fora do gate, e o 11 de 18 do baseline não entra em
+  nenhuma razão.
 
 **Limitações.**
 
@@ -251,11 +252,11 @@ O que o número diz, e só sobre esta massa:
   `NOT NULL` no backend.
 - A T depende do dia em que o seeder rodou, que a fixa em hoje − 200 dias. Semeada em outro dia, a
   massa dá outra T, e o número acima vale para a T registrada aqui.
-- A medição rodou sobre a massa e a rota dos commits `a95bbe6` e `d2951dc`, num backend com uma
-  mudança local não commitada no global scope de tenant dos models. As unidades por clínica (376,
-  269 e 18) batem exatamente com as que o seeder anuncia, e essa é a evidência de que a mudança não
-  alterou o recorte por clínica. Que ela não teve efeito é inferido da leitura do código, e não foi
-  medido num backend limpo.
+- A medição rodou sobre a massa e a rota dos commits `a95bbe6` e `d2951dc`, num backend com
+  mudanças locais não commitadas, entre elas uma no global scope de tenant dos models, a única delas
+  no caminho da feature store. As unidades por clínica (376, 269 e 18) batem exatamente com as que o
+  seeder anuncia, e essa é a evidência de que a mudança no scope não alterou o recorte por clínica.
+  Que ela não teve efeito é inferido da leitura do código, e não foi medido num backend limpo.
 - A medição sobre dado real continua pendente até haver produção com a janela do desfecho fechada, e
   é ela, não esta, a condição do parágrafo acima para o painel exibir o card.
 
