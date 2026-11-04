@@ -16,6 +16,7 @@ import httpx
 from app.core.config import Settings, get_settings
 from app.core.logging import JsonLogFormatter
 from app.gateways.feature_store import (
+    EvaluationRequestRejectedError,
     FeatureDateNotMaterializedError,
     FeatureStoreError,
     HttpFeatureStoreGateway,
@@ -103,7 +104,8 @@ def parse_args(argv: Sequence[str]) -> EvaluationArgs:
         action="store_true",
         help=(
             "escreve em stderr também os logs INFO: dois por unidade avaliada, um por lado, "
-            "um por clínica e um por requisição HTTP"
+            "um por unidade excluída sem último procedimento, um por clínica e um por "
+            "requisição HTTP"
         ),
     )
     namespace = parser.parse_args(list(argv))
@@ -133,6 +135,11 @@ async def evaluate_clinics(
             raise EvaluationAbortedError(
                 f"A clínica {tenant_id} não tem snapshot materializado em {feature_date}: "
                 f"rode ml:build-features --date={feature_date} no backend."
+            ) from None
+        except EvaluationRequestRejectedError:
+            raise EvaluationAbortedError(
+                f"A fonte recusou o corte {feature_date} na clínica {tenant_id}: confira se "
+                "T + horizon_days ≤ hoje e se o tenant é um UUID."
             ) from None
         except _ABORTING_ERRORS as exc:
             raise EvaluationAbortedError(

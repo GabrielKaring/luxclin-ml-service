@@ -11,6 +11,7 @@ import pytest
 from app.core.config import Settings, parse_age_bands
 from app.gateways.feature_store import (
     ClientNotFoundError,
+    EvaluationRequestRejectedError,
     FeatureDateNotMaterializedError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
@@ -20,7 +21,7 @@ from app.gateways.feature_store import (
 )
 from app.models.evaluation import EvaluationUnitsSnapshot
 from app.models.features import FeatureSnapshot
-from app.models.next_procedure import ProcedureSequenceSnapshot
+from app.models.next_procedure import MAX_HORIZON_DAYS, ProcedureSequenceSnapshot
 from app.models.propensity import AgeBand, AgeBandPropensitySnapshot
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -731,12 +732,24 @@ def test_unidades_de_avaliacao_vazias_preservam_o_suppressed_da_fonte(suprimida:
     assert snapshot.suppressed is suprimida
 
 
+def test_unidades_de_avaliacao_aceitam_horizonte_igual_ao_teto() -> None:
+    gateway, _ = gateway_com_transporte(
+        resposta_json(200, unidades_validas(horizon_days=MAX_HORIZON_DAYS))
+    )
+
+    snapshot = buscar_unidades(gateway)
+
+    assert snapshot.horizon_days == MAX_HORIZON_DAYS
+
+
 @pytest.mark.parametrize(
     "corpo",
     [
         json.dumps(unidades_validas(outcome_procedure_ids=[])).encode(),
         json.dumps(unidades_validas(history_days=-1)).encode(),
         json.dumps(unidades_validas(horizon_days=0)).encode(),
+        json.dumps(unidades_validas(horizon_days=MAX_HORIZON_DAYS + 1)).encode(),
+        json.dumps(unidades_validas(suppressed=True)).encode(),
         json.dumps(sem_campo(unidades_validas(), "tenant_id")).encode(),
         json.dumps(sem_campo(unidades_validas(), "units")).encode(),
         json.dumps(sem_campo(unidades_validas(), "suppressed")).encode(),
@@ -746,6 +759,8 @@ def test_unidades_de_avaliacao_vazias_preservam_o_suppressed_da_fonte(suprimida:
         "desfecho_vazio",
         "history_days_negativo",
         "horizonte_zero",
+        "horizonte_acima_do_teto",
+        "suprimida_com_unidades",
         "sem_tenant_id",
         "sem_units",
         "sem_suppressed",
@@ -769,14 +784,41 @@ def test_unidades_de_avaliacao_com_404_viram_data_nao_materializada() -> None:
         buscar_unidades(gateway)
 
 
-@pytest.mark.parametrize("status", [401, 422, 429, 500, 503])
-def test_unidades_de_avaliacao_com_erro_http_que_nao_e_404_viram_indisponibilidade(
+@pytest.mark.parametrize("status", [401, 429, 500, 503])
+def test_unidades_de_avaliacao_com_erro_http_que_nao_e_404_nem_422_viram_indisponibilidade(
     status: int,
 ) -> None:
     gateway, _ = gateway_com_transporte(resposta_json(status, {"code": "ERRO"}))
 
     with pytest.raises(FeatureStoreUnavailableError):
         buscar_unidades(gateway)
+
+
+def test_unidades_de_avaliacao_com_422_viram_pedido_recusado_e_nao_indisponibilidade() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(422, {"code": "VALIDATION_ERROR"}))
+
+    with pytest.raises(EvaluationRequestRejectedError) as erro:
+        buscar_unidades(gateway)
+
+    assert not isinstance(erro.value, FeatureStoreUnavailableError)
+
+
+@pytest.mark.parametrize(
+    "buscar_na_rota_irma",
+    [
+        lambda gateway: buscar(gateway, "tenant-1", "cliente-1"),
+        lambda gateway: buscar_propensao_por_faixa(gateway, "tenant-1", "18-24"),
+        lambda gateway: buscar_sequencias(gateway, "tenant-1", "proc-1"),
+    ],
+    ids=["clients", "procedure_propensity", "procedure_sequences"],
+)
+def test_422_nas_rotas_irmas_continua_virando_indisponibilidade(
+    buscar_na_rota_irma: Callable[[HttpFeatureStoreGateway], object],
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(422, {"code": "VALIDATION_ERROR"}))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_na_rota_irma(gateway)
 
 
 @pytest.mark.parametrize(

@@ -51,6 +51,10 @@ class FeatureDateNotMaterializedError(FeatureStoreError):
     """A fonte não tem snapshot da clínica materializado nessa data de corte."""
 
 
+class EvaluationRequestRejectedError(FeatureStoreError):
+    """A fonte recusou o pedido de unidades: janela do desfecho aberta ou tenant inválido."""
+
+
 class InvalidIdentifierError(FeatureStoreError):
     """Um valor recebido do pedido não tem a forma esperada."""
 
@@ -116,6 +120,11 @@ class HttpFeatureStoreGateway:
         if response.status_code == httpx.codes.NOT_FOUND:
             raise FeatureDateNotMaterializedError(
                 "Feature store sem snapshot da clínica materializado nessa data."
+            )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            logger.warning("Feature store recusou o pedido de unidades de avaliação: status 422.")
+            raise EvaluationRequestRejectedError(
+                "Feature store recusou o pedido de unidades de avaliação."
             )
         return self._to_model(response, EvaluationUnitsSnapshot)
 

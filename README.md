@@ -217,8 +217,9 @@ rota de unidades e as limitações estão no
 
 - A janela do desfecho precisa ter fechado: T + `horizon_days` ≤ hoje. Com 180 dias de horizonte, T é no
   máximo hoje − 180. Fora disso o backend responde `422`
-  ([ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md) §1), e o comando não distingue esse
-  caso: ele aparece como `Feature store indisponível.`, com código `1`.
+  ([ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md) §1), e o comando para com código
+  `1` e a mensagem `A fonte recusou o corte T na clínica <tenant_id>: confira se T + horizon_days ≤
+  hoje e se o tenant é um UUID.`, porque o mesmo `422` vale para `tenant_id` que não é UUID.
 - T precisa estar materializado no backend para toda clínica pedida:
 
 ```bash
@@ -269,9 +270,10 @@ unidade. Nada é gravado em arquivo. O relatório traz:
 Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de feature
 de idade ausente, que sai uma vez por lado: dois por unidade avaliada sem idade e um por unidade
 excluída por não ter último procedimento. Com `--verbose`, sai também o `INFO` de cada resposta
-servida, dois por unidade avaliada, um por lado, e o de cada clínica avaliada. Também sai a linha
+servida, dois por unidade avaliada, um por lado, e um por unidade excluída por não ter último
+procedimento, que também passa pelo modelo, além do de cada clínica avaliada. Também sai a linha
 `HTTP Request: GET <url> ...` do `httpx` a cada requisição à feature store, com a URL e os parâmetros
-dela, que levam a data e o procedimento, mas nenhum dado de paciente. O `ML_LOG_LEVEL` não vale para o
+dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de paciente. O `ML_LOG_LEVEL` não vale para o
 comando.
 
 **Códigos de saída:**
@@ -279,7 +281,7 @@ comando.
 | Código | Quando |
 | --- | --- |
 | `0` | O relatório saiu inteiro. Vale também para gate reprovado ou não avaliado, porque o resultado é dado e não falha. |
-| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; ou falha da feature store, o que inclui o `422` de T + `horizon_days` depois de hoje, que aparece como `Feature store indisponível.` |
+| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; ou falha da feature store. |
 | `2` | Argumento ausente ou inválido. |
 
 ## Token de serviço: geração e rotação

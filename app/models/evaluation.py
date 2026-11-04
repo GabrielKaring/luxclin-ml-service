@@ -1,9 +1,10 @@
 from datetime import date
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.features import FeatureValues
+from app.models.next_procedure import MAX_HORIZON_DAYS
 
 
 class EvaluationUnit(BaseModel):
@@ -21,9 +22,16 @@ class EvaluationUnitsSnapshot(BaseModel):
     tenant_id: str
     feature_date: date
     feature_version: str
-    horizon_days: int = Field(gt=0)
+    horizon_days: int = Field(gt=0, le=MAX_HORIZON_DAYS)
     suppressed: bool
     units: list[EvaluationUnit]
+
+    @model_validator(mode="after")
+    def _reject_units_when_suppressed(self) -> Self:
+        """Recusa unidades numa resposta suprimida, que o piso de privacidade manda vir vazia."""
+        if self.suppressed and self.units:
+            raise ValueError("Resposta suprimida não pode trazer unidades.")
+        return self
 
 
 ClinicStatus = Literal["sem_unidade", "suprimida", "sem_avaliacao", "avaliavel"]

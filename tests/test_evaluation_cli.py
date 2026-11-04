@@ -11,7 +11,11 @@ import pytest
 
 from app.core.config import Settings
 from app.evaluation import run
-from app.gateways.feature_store import FeatureStoreTimeoutError, FeatureStoreUnavailableError
+from app.gateways.feature_store import (
+    EvaluationRequestRejectedError,
+    FeatureStoreTimeoutError,
+    FeatureStoreUnavailableError,
+)
 from app.models.evaluation import EvaluationUnitsSnapshot
 from app.services.next_procedure_evaluation import EvaluationSource
 from tests.test_next_procedure_evaluation import (
@@ -210,8 +214,20 @@ def test_razao_infinita_zerada_ou_ausente_tem_texto_proprio_e_o_codigo_segue_0(
         ),
         ({}, FeatureStoreUnavailableError("Feature store indisponível."), CLINICA_A, ""),
         ({}, FeatureStoreTimeoutError("Feature store não respondeu."), CLINICA_A, ""),
+        (
+            {},
+            EvaluationRequestRejectedError("Feature store recusou o pedido."),
+            CLINICA_A,
+            f"recusou o corte {T_ISO}",
+        ),
     ],
-    ids=["data_nao_materializada", "unidades_de_outra_clinica", "fonte_indisponivel", "timeout"],
+    ids=[
+        "data_nao_materializada",
+        "unidades_de_outra_clinica",
+        "fonte_indisponivel",
+        "timeout",
+        "pedido_recusado",
+    ],
 )
 def test_avaliacao_que_para_sai_com_1_sem_relatorio_parcial_e_com_a_clinica_no_stderr(
     unidades: dict[str, EvaluationUnitsSnapshot],

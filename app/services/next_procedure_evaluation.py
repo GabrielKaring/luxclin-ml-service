@@ -133,17 +133,16 @@ async def evaluate_clinic(
     units = await source.fetch_evaluation_units(tenant_id=tenant_id, feature_date=feature_date)
     _require_matching_units(units, tenant_id=tenant_id, feature_date=feature_date)
     tally = _Tally()
-    if not units.suppressed:
-        aggregates = _MemoizedAggregates(source)
-        for unit in units.units:
-            await _evaluate_unit(
-                unit,
-                _UnitSource(_snapshot_of(unit, units), aggregates),
-                settings,
-                tally,
-                tenant_id=tenant_id,
-                feature_date=feature_date,
-            )
+    aggregates = _MemoizedAggregates(source)
+    for unit in units.units:
+        await _evaluate_unit(
+            unit,
+            _UnitSource(_snapshot_of(unit, units), aggregates),
+            settings,
+            tally,
+            tenant_id=tenant_id,
+            feature_date=feature_date,
+        )
     status = _status_of(units, tally.evaluated)
     _log_clinic(status, tally, units)
     return ClinicEvaluation(
