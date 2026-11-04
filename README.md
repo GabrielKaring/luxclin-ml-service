@@ -244,6 +244,16 @@ sail artisan ml:build-features --date=2026-04-18
 repete, uma clínica por ocorrência; a clínica repetida é avaliada uma vez só. As clínicas são avaliadas
 em sequência.
 
+**Limite de taxa.** O backend limita as rotas internas da feature store por minuto, por clínica e por IP,
+e uma execução com várias clínicas grandes passa desse limite. Quando a feature store responde `429`, o
+comando espera os segundos do cabeçalho `Retry-After` e repete a mesma chamada. Se o cabeçalho faltar ou
+não for um número inteiro de segundos, espera 60 s. Cada espera gera um `WARNING` no stderr com o
+`tenant_id`, os segundos e o número da nova tentativa. `--rate-limit-retries N` limita as novas tentativas
+de cada chamada (padrão `5`; `0` desliga a espera). Esgotado o limite, o comando para com código `1`. A
+espera tem teto de 300 s: um `Retry-After` maior que isso também para o comando com código `1`, sem
+esperar menos, porque esperar menos que o pedido só traria outro `429`. As rotas `/api/ml/...` do
+serviço não esperam: para elas o `429` continua sendo `502`.
+
 ```bash
 poetry run python -m app.evaluation --feature-date 2026-04-18 \
   --tenant-id <tenant-id da clínica> --tenant-id <tenant-id de outra clínica>
@@ -295,7 +305,7 @@ dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de pacien
 | Código | Quando |
 | --- | --- |
 | `0` | O relatório saiu inteiro. Vale também para gate reprovado ou não avaliado, porque o resultado é dado e não falha. |
-| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; ou falha da feature store. |
+| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; falha da feature store; ou o limite de taxa (`429`) que continuou depois de `--rate-limit-retries` novas tentativas da mesma chamada, ou que pediu para esperar mais que o teto de 300 s, com a mensagem `Não é indisponibilidade: rode de novo mais tarde`. |
 | `2` | Argumento ausente ou inválido. |
 
 ## Massa de holdout para desenvolvimento

@@ -15,6 +15,15 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.logging import JsonLogFormatter
+from app.evaluation.rate_limit import (
+    DEFAULT_MAX_RATE_LIMIT_RETRIES,
+    DEFAULT_RETRY_AFTER_SECONDS,
+    MAX_RETRY_AFTER_SECONDS,
+    RateLimitRetriesExhaustedError,
+    RateLimitRetryingSource,
+    RetryAfterAboveCeilingError,
+    Sleep,
+)
 from app.gateways.feature_store import (
     EvaluationRequestRejectedError,
     FeatureDateNotMaterializedError,
@@ -73,6 +82,7 @@ class EvaluationArgs:
     feature_date: date
     tenant_ids: list[str]
     verbose: bool
+    rate_limit_retries: int
 
 
 def parse_args(argv: Sequence[str]) -> EvaluationArgs:
@@ -108,11 +118,25 @@ def parse_args(argv: Sequence[str]) -> EvaluationArgs:
             "requisição HTTP"
         ),
     )
+    parser.add_argument(
+        "--rate-limit-retries",
+        type=_non_negative_int,
+        default=DEFAULT_MAX_RATE_LIMIT_RETRIES,
+        metavar="N",
+        help=(
+            "quantas novas tentativas cada chamada faz quando a feature store responde 429, "
+            "esperando o Retry-After (ou "
+            f"{DEFAULT_RETRY_AFTER_SECONDS} s, se ele faltar) antes de cada uma; um Retry-After "
+            f"acima de {MAX_RETRY_AFTER_SECONDS} s aborta; "
+            f"padrão {DEFAULT_MAX_RATE_LIMIT_RETRIES}, 0 desliga"
+        ),
+    )
     namespace = parser.parse_args(list(argv))
     return EvaluationArgs(
         feature_date=namespace.feature_date,
         tenant_ids=list(dict.fromkeys(namespace.tenant_ids)),
         verbose=namespace.verbose,
+        rate_limit_retries=namespace.rate_limit_retries,
     )
 
 
@@ -141,11 +165,35 @@ async def evaluate_clinics(
                 f"A fonte recusou o corte {feature_date} na clínica {tenant_id}: confira se "
                 "T + horizon_days ≤ hoje e se o tenant é um UUID."
             ) from None
+        except RateLimitRetriesExhaustedError as exc:
+            raise EvaluationAbortedError(
+                f"A avaliação parou na clínica {tenant_id}: {_exhausted_reason(exc.max_retries)} "
+                "Não é indisponibilidade: rode de novo mais tarde ou aumente --rate-limit-retries."
+            ) from None
+        except RetryAfterAboveCeilingError as exc:
+            raise EvaluationAbortedError(
+                f"A avaliação parou na clínica {tenant_id}: a feature store respondeu com o limite "
+                f"de taxa (429) e pediu para esperar mais que o teto de {exc.ceiling_seconds} s. "
+                "Não é indisponibilidade: rode de novo mais tarde."
+            ) from None
         except _ABORTING_ERRORS as exc:
             raise EvaluationAbortedError(
                 f"A avaliação parou na clínica {tenant_id}: {exc}"
             ) from None
     return clinics
+
+
+def _exhausted_reason(max_retries: int) -> str:
+    if max_retries == 0:
+        return (
+            "a feature store respondeu com o limite de taxa (429), e as novas tentativas estão "
+            "desligadas por --rate-limit-retries 0."
+        )
+    retries = "1 nova tentativa" if max_retries == 1 else f"{max_retries} novas tentativas"
+    return (
+        "a feature store seguiu respondendo com o limite de taxa (429) depois de "
+        f"{retries} da mesma chamada."
+    )
 
 
 def run(
@@ -155,6 +203,7 @@ def run(
     source_factory: SourceFactory = http_source,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    sleep: Sleep = asyncio.sleep,
 ) -> int:
     """Executa a avaliação e devolve o código de saída: 0 com relatório, 1 abortada, 2 uso."""
     out = stdout if stdout is not None else sys.stdout
@@ -168,7 +217,7 @@ def run(
         resolved = settings if settings is not None else get_settings()
         log_feature_store_token_status(resolved)
         try:
-            clinics = asyncio.run(_evaluate(source_factory, resolved, args))
+            clinics = asyncio.run(_evaluate(source_factory, resolved, args, sleep))
         except EvaluationAbortedError as exc:
             err.write(f"{exc}\n")
             return EXIT_ABORTED
@@ -246,6 +295,12 @@ def _tenants(tenant_ids: list[str]) -> str:
     return ", ".join(tenant_ids) if tenant_ids else "nenhuma"
 
 
+def _non_negative_int(raw: str) -> int:
+    if not raw.isascii() or not raw.isdigit():
+        raise argparse.ArgumentTypeError(f"inteiro não negativo esperado: {raw!r}")
+    return int(raw)
+
+
 def _iso_date(raw: str) -> date:
     if not _ISO_DATE.fullmatch(raw):
         raise argparse.ArgumentTypeError(f"data fora do formato AAAA-MM-DD: {raw!r}")
@@ -256,10 +311,11 @@ def _iso_date(raw: str) -> date:
 
 
 async def _evaluate(
-    source_factory: SourceFactory, settings: Settings, args: EvaluationArgs
+    source_factory: SourceFactory, settings: Settings, args: EvaluationArgs, sleep: Sleep
 ) -> list[ClinicEvaluation]:
     async with source_factory(settings) as source:
-        return await evaluate_clinics(source, settings, args.tenant_ids, args.feature_date)
+        retrying = RateLimitRetryingSource(source, max_retries=args.rate_limit_retries, sleep=sleep)
+        return await evaluate_clinics(retrying, settings, args.tenant_ids, args.feature_date)
 
 
 @contextlib.contextmanager

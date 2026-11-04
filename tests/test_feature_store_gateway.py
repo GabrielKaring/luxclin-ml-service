@@ -13,6 +13,7 @@ from app.gateways.feature_store import (
     ClientNotFoundError,
     EvaluationRequestRejectedError,
     FeatureDateNotMaterializedError,
+    FeatureStoreRateLimitedError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
     HttpFeatureStoreGateway,
@@ -784,7 +785,7 @@ def test_unidades_de_avaliacao_com_404_viram_data_nao_materializada() -> None:
         buscar_unidades(gateway)
 
 
-@pytest.mark.parametrize("status", [401, 429, 500, 503])
+@pytest.mark.parametrize("status", [401, 500, 503])
 def test_unidades_de_avaliacao_com_erro_http_que_nao_e_404_nem_422_viram_indisponibilidade(
     status: int,
 ) -> None:
@@ -792,6 +793,74 @@ def test_unidades_de_avaliacao_com_erro_http_que_nao_e_404_nem_422_viram_indispo
 
     with pytest.raises(FeatureStoreUnavailableError):
         buscar_unidades(gateway)
+
+
+def resposta_429(retry_after: str | None) -> Handler:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return httpx.Response(429, json={"code": "TOO_MANY_REQUESTS"}, headers=headers)
+
+    return _handler
+
+
+@pytest.mark.parametrize(
+    "buscar_na_rota",
+    [
+        lambda gateway: buscar_unidades(gateway),
+        lambda gateway: buscar(gateway, "tenant-1", "cliente-1"),
+        lambda gateway: buscar_propensao_por_faixa(gateway, "tenant-1", "18-24"),
+        lambda gateway: buscar_sequencias(gateway, "tenant-1", "proc-1"),
+    ],
+    ids=["evaluation_units", "clients", "procedure_propensity", "procedure_sequences"],
+)
+def test_429_em_cada_rota_vira_limite_de_taxa_com_retry_after_e_segue_sendo_indisponibilidade(
+    buscar_na_rota: Callable[[HttpFeatureStoreGateway], object],
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_429("17"))
+
+    with pytest.raises(FeatureStoreRateLimitedError) as erro:
+        buscar_na_rota(gateway)
+
+    assert erro.value.retry_after_seconds == 17
+    assert isinstance(erro.value, FeatureStoreUnavailableError)
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "segundos_esperados"),
+    [
+        ("999999999", 999999999),
+        ("1000000", 1000000),
+        ("0000000000005", 5),
+        ("1234567890", 999999999),
+        (None, None),
+        ("", None),
+        ("daqui-a-pouco", None),
+        ("-5", None),
+        ("1.5", None),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", None),
+    ],
+    ids=[
+        "nove_digitos",
+        "sete_digitos",
+        "zeros_a_esquerda",
+        "dez_digitos_satura",
+        "ausente",
+        "vazio",
+        "texto",
+        "negativo",
+        "fracionario",
+        "data_http",
+    ],
+)
+def test_retry_after_so_vira_segundos_quando_e_inteiro_ascii_e_satura_acima_de_nove_digitos(
+    retry_after: str | None, segundos_esperados: int | None
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_429(retry_after))
+
+    with pytest.raises(FeatureStoreRateLimitedError) as erro:
+        buscar_unidades(gateway)
+
+    assert erro.value.retry_after_seconds == segundos_esperados
 
 
 def test_unidades_de_avaliacao_com_422_viram_pedido_recusado_e_nao_indisponibilidade() -> None:

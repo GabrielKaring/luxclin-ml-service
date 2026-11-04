@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from datetime import date, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,6 +15,7 @@ from app.gateways.feature_store import (
 from app.main import app as fastapi_app
 from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot, ProcedureTransition
+from tests.test_feature_store_gateway import gateway_com_transporte
 
 TENANT_HEADER = {"X-Tenant-Id": "clinica-1"}
 SERVICE_TOKEN = "token-de-servico-valido"  # noqa: S105
@@ -499,3 +501,24 @@ def test_feature_date_no_futuro_na_rota_do_paciente_responde_400(
     )
 
     assert resposta.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("caminho", "params"),
+    [(PATH, parametros()), (CLIENT_PATH, {})],
+    ids=["rota_da_faixa", "rota_do_paciente"],
+)
+def test_429_da_feature_store_nas_rotas_do_painel_responde_502_sem_nova_tentativa(
+    client_autenticado: TestClient, caminho: str, params: dict[str, str]
+) -> None:
+    gateway, transporte = gateway_com_transporte(
+        lambda _request: httpx.Response(429, headers={"Retry-After": "1"})
+    )
+    fastapi_app.dependency_overrides[get_feature_store_gateway] = lambda: gateway
+
+    resposta = client_autenticado.get(
+        caminho, params=params, headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 502
+    assert len(transporte.chamadas) == 1

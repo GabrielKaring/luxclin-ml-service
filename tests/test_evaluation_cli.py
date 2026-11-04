@@ -6,6 +6,7 @@ import runpy
 import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
+from datetime import date
 
 import pytest
 
@@ -13,12 +14,17 @@ from app.core.config import Settings
 from app.evaluation import run
 from app.gateways.feature_store import (
     EvaluationRequestRejectedError,
+    FeatureStoreRateLimitedError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
 )
 from app.models.evaluation import EvaluationUnitsSnapshot
+from app.models.features import FeatureSnapshot
+from app.models.next_procedure import ProcedureSequenceSnapshot
+from app.models.propensity import AgeBandPropensitySnapshot
 from app.services.next_procedure_evaluation import EvaluationSource
 from app.services.next_procedure_service import MODEL_VERSION
+from tests.test_evaluation_rate_limit import SonoFalso
 from tests.test_next_procedure_evaluation import (
     CLINICA_A,
     CLINICA_B,
@@ -38,7 +44,7 @@ INFINITO = "∞ (baseline zerou)"
 Fabrica = Callable[[Settings], AbstractAsyncContextManager[EvaluationSource]]
 
 
-def fabrica_de(fonte: FonteDeAvaliacaoFalsa) -> Fabrica:
+def fabrica_de(fonte: EvaluationSource) -> Fabrica:
     @contextlib.asynccontextmanager
     async def _fabrica(_settings: Settings) -> AsyncIterator[EvaluationSource]:
         yield fonte
@@ -46,7 +52,9 @@ def fabrica_de(fonte: FonteDeAvaliacaoFalsa) -> Fabrica:
     return _fabrica
 
 
-def executar(fonte: FonteDeAvaliacaoFalsa, *argv: str) -> tuple[int, str, str]:
+def executar(
+    fonte: EvaluationSource, *argv: str, sono: SonoFalso | None = None
+) -> tuple[int, str, str]:
     saida, erro = io.StringIO(), io.StringIO()
     codigo = run(
         list(argv),
@@ -54,6 +62,7 @@ def executar(fonte: FonteDeAvaliacaoFalsa, *argv: str) -> tuple[int, str, str]:
         source_factory=fabrica_de(fonte),
         stdout=saida,
         stderr=erro,
+        sleep=sono if sono is not None else SonoFalso(),
     )
     return codigo, saida.getvalue(), erro.getvalue()
 
@@ -80,6 +89,8 @@ def bloco_da_clinica(relatorio: str, tenant_id: str) -> str:
         (["--feature-date", "20260418", "--tenant-id", CLINICA_A], 2),
         (["--feature-date", "2026-W16-6", "--tenant-id", CLINICA_A], 2),
         (["--feature-date", "2026-02-30", "--tenant-id", CLINICA_A], 2),
+        ([*argumentos(CLINICA_A), "--rate-limit-retries", "-1"], 2),
+        ([*argumentos(CLINICA_A), "--rate-limit-retries", "abc"], 2),
         (["--help"], 0),
     ],
     ids=[
@@ -88,6 +99,8 @@ def bloco_da_clinica(relatorio: str, tenant_id: str) -> str:
         "data_compacta",
         "data_em_semana_iso",
         "data_inexistente",
+        "novas_tentativas_negativas",
+        "novas_tentativas_nao_numericas",
         "ajuda",
     ],
 )
@@ -310,3 +323,130 @@ def test_execucao_como_modulo_com_argumento_invalido_sai_com_2(
 
     assert saida.value.code == 2
     assert "--tenant-id" in capsys.readouterr().err
+
+
+class FonteQueLimitaASequenciaUmaVez:
+    """Repassa tudo à fonte falsa, mas a primeira busca de sequências responde 429."""
+
+    def __init__(self, fonte: FonteDeAvaliacaoFalsa, retry_after_seconds: int) -> None:
+        self._fonte = fonte
+        self._retry_after_seconds = retry_after_seconds
+        self.limitou = False
+
+    async def fetch_evaluation_units(
+        self, *, tenant_id: str, feature_date: date
+    ) -> EvaluationUnitsSnapshot:
+        return await self._fonte.fetch_evaluation_units(
+            tenant_id=tenant_id, feature_date=feature_date
+        )
+
+    async def fetch_snapshot(
+        self, *, tenant_id: str, client_id: str, feature_date: date | None = None
+    ) -> FeatureSnapshot:
+        return await self._fonte.fetch_snapshot(
+            tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
+        )
+
+    async def fetch_age_band_propensity(
+        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot | None:
+        return await self._fonte.fetch_age_band_propensity(
+            tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
+        )
+
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        if not self.limitou:
+            self.limitou = True
+            raise FeatureStoreRateLimitedError(retry_after_seconds=self._retry_after_seconds)
+        return await self._fonte.fetch_procedure_sequences(
+            tenant_id=tenant_id,
+            procedure_id=procedure_id,
+            age_band=age_band,
+            feature_date=feature_date,
+        )
+
+
+def test_429_no_meio_da_execucao_espera_avisa_sem_pii_e_gera_o_mesmo_relatorio() -> None:
+    unit_ids = [f"unidade-rastreavel-{posicao}" for posicao in range(30)]
+
+    def nova_fonte() -> FonteDeAvaliacaoFalsa:
+        unidades = [unidade([SEQ[0]], unit_id=unit_id, dias_desde=17.25) for unit_id in unit_ids]
+        return fonte_com(
+            {
+                CLINICA_A: lote(unidades),
+                CLINICA_B: lote(unidades_com_acertos(3, 6), tenant_id=CLINICA_B),
+            }
+        )
+
+    argv = argumentos(CLINICA_A, CLINICA_B)
+    limitada = FonteQueLimitaASequenciaUmaVez(nova_fonte(), retry_after_seconds=11)
+    sono = SonoFalso()
+
+    _, esperado, _ = executar(nova_fonte(), *argv)
+    codigo, relatorio, erro_padrao = executar(limitada, *argv, sono=sono)
+
+    assert codigo == 0
+    assert limitada.limitou
+    assert relatorio == esperado
+    assert sono.esperas == [11]
+    avisos = [json.loads(linha) for linha in erro_padrao.splitlines()]
+    aviso = next(registro for registro in avisos if "1 de 5" in registro["message"])
+    assert aviso["level"] == "WARNING"
+    assert aviso["tenant_id"] == CLINICA_A
+    for proibido in [*unit_ids, "17.25", "days_since_last", "count_lifetime"]:
+        assert proibido not in erro_padrao
+
+
+@pytest.mark.parametrize(
+    ("argv_extra", "retry_after", "novas_tentativas", "redacao"),
+    [
+        ([], None, 5, "depois de 5 novas tentativas da mesma chamada"),
+        (["--rate-limit-retries", "0"], 301, 0, "desligadas por --rate-limit-retries 0"),
+        (["--rate-limit-retries", "1"], None, 1, "depois de 1 nova tentativa da mesma chamada"),
+        (["--rate-limit-retries", "2"], None, 2, "depois de 2 novas tentativas da mesma chamada"),
+    ],
+    ids=["padrao", "desligado_com_retry_after_acima_do_teto", "uma", "duas"],
+)
+def test_429_persistente_sai_com_1_sem_relatorio_e_com_mensagem_de_limite_de_taxa(
+    argv_extra: list[str], retry_after: int | None, novas_tentativas: int, redacao: str
+) -> None:
+    fonte = fonte_com(
+        {}, erro_unidades=FeatureStoreRateLimitedError(retry_after_seconds=retry_after)
+    )
+    sono = SonoFalso()
+
+    codigo, saida, erro_padrao = executar(fonte, *argumentos(CLINICA_A), *argv_extra, sono=sono)
+
+    assert codigo == 1
+    assert saida == ""
+    assert "Traceback" not in erro_padrao
+    assert len(fonte.chamadas_unidades) == 1 + novas_tentativas
+    assert sono.esperas == [60] * novas_tentativas
+    ultima = erro_padrao.rstrip("\n").splitlines()[-1]
+    assert CLINICA_A in ultima
+    assert "429" in ultima
+    assert "limite" in ultima
+    assert redacao in ultima
+
+
+def test_retry_after_acima_do_teto_sai_com_1_sem_esperar_e_com_a_mensagem_do_teto() -> None:
+    fonte = fonte_com({}, erro_unidades=FeatureStoreRateLimitedError(retry_after_seconds=301))
+    sono = SonoFalso()
+
+    codigo, saida, erro_padrao = executar(fonte, *argumentos(CLINICA_A), sono=sono)
+
+    assert codigo == 1
+    assert saida == ""
+    assert "Traceback" not in erro_padrao
+    assert sono.esperas == []
+    assert len(fonte.chamadas_unidades) == 1
+    ultima = erro_padrao.rstrip("\n").splitlines()[-1]
+    assert CLINICA_A in ultima
+    assert "teto de 300 s" in ultima

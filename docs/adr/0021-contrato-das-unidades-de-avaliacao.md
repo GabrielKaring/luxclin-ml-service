@@ -161,6 +161,14 @@ clínica não tem unidade" com "a clínica tem poucas".
   [0014](0014-identidade-conferida-na-resposta-da-fonte.md). Aqui a comparação é de igualdade, e não
   o `>` do ADR [0012](0012-data-de-corte-como-parametro-de-saida.md), porque o contrato promete o
   snapshot de T exato.
+- **`429` não aborta de imediato.** O limite de taxa das rotas internas do backend vale por minuto, e
+  uma execução com várias clínicas grandes passa dele. A avaliação espera o `Retry-After` da
+  resposta, ou 60 s se ele faltar, e repete a mesma chamada, até o número de novas tentativas do
+  parâmetro `--rate-limit-retries`. Esgotado esse número, aborta com mensagem própria, que diz que é
+  limite de taxa e não indisponibilidade. A espera tem teto de 300 s: o balde do backend é por
+  minuto, e um `Retry-After` acima do teto também aborta, sem esperar menos que o pedido, porque
+  esperar menos só traria outro `429`. As rotas que servem o painel não esperam: uma requisição de
+  usuário não fica presa no limite, e para elas o `429` segue como indisponibilidade da fonte.
 
 ### 8. Saída
 
