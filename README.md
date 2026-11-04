@@ -144,11 +144,13 @@ responde `404`, em vez de um ranking vazio sem identidade.
 
 As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
 snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
-que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
-parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
-voltou: corte anterior ao vigente responde `502`, em vez de servir o mais recente como se fosse do
-dia pedido. Corte posterior ao vigente responde `200`, e corretamente, porque o vigente naquela
-data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado está no
+que só existiria com informação posterior ao corte. A feature store honra o parâmetro: devolve o
+snapshot vigente na data pedida, o mais recente com `feature_date` até ela, e o histórico de uma
+data passada existe quando o backend o materializa com `ml:build-features --date=AAAA-MM-DD`, que
+só conta atendimento iniciado até o fim daquele dia. O snapshot devolvido pode ser anterior ao
+corte, porque nem todo dia gera materialização, e responde `200` com a `feature_date` dele. O
+serviço continua conferindo a data que voltou: snapshot posterior ao corte responde `502`, em vez de
+servir dado mais novo como se fosse do dia pedido. O porquê do parâmetro ter sido escolhido deste lado está no
 [ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md).
 
 Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
