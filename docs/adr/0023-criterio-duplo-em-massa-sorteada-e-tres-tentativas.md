@@ -1,6 +1,7 @@
 # ADR 0023 — Próximo procedimento: critério duplo, massa sorteada e até três tentativas
 
-- **Status:** Aceito, emendado em 2026-11-04 (ver item 5, "Referência de desenvolvimento")
+- **Status:** Aceito, emendado em 2026-11-04 (ver item 5, "Referência de desenvolvimento" e
+  "Tentativas")
 - **Data:** 2026-11-04
 - **Atualiza:** o aceite das versões do próximo procedimento medidas em massa sintética pelo
   protocolo deste ADR. Para elas, o corte deixa de ser o gate de razão do item 7 do ADR
@@ -448,6 +449,13 @@ O resultado entra como está. O critério, as faixas e o protocolo não mudam po
 **Reprodução.** O gerador v2 e a medição estão no [README](../../README.md). Com a mesma semente e
 a mesma T, a massa é refeita num banco recriado, porque o gerador recusa rodar se as clínicas da
 semente já existem.
+
+#### Tentativas
+
+- **v0.3, semente 201:** o desenho está no ADR
+  [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md), registrado antes do código e da
+  medição. Como a v0.3 muda a contagem servida pelo backend, o item 7 do 0024 diz como o passo 3
+  acima é cumprido para ela, com dois builds em T sobre a mesma massa.
 
 ### 6. O que passar mostra
 
