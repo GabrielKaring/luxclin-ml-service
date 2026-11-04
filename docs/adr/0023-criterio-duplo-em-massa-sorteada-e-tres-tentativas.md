@@ -1,6 +1,6 @@
 # ADR 0023 — Próximo procedimento: critério duplo, massa sorteada e até três tentativas
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-04 (ver item 5, "Referência de desenvolvimento")
 - **Data:** 2026-11-04
 - **Atualiza:** o aceite das versões do próximo procedimento medidas em massa sintética pelo
   protocolo deste ADR. Para elas, o corte deixa de ser o gate de razão do item 7 do ADR
@@ -327,6 +327,127 @@ massa da tentativa sai com menos de três elegíveis.
   - os reportados sem corte, as limitações e o oráculo (ii) de cada clínica.
 - **O resultado final** declara quantas tentativas foram feitas. Passar na terceira de três não
   equivale a passar na primeira, e quem lê o resultado precisa do número para pesar isso.
+
+#### Referência de desenvolvimento
+
+**Medição de desenvolvimento, não vale como aceite.** A v0.2 foi medida nas massas 101 e 102, as
+duas de desenvolvimento do item 4, antes de qualquer tentativa. O desfecho abaixo diz como o
+critério do item 1 sairia nelas, e não aprova nem reprova versão nenhuma. É a base de que o desenho
+da v0.3 parte.
+
+- **Medição:** em 2026-11-04, pelo comando de `app/evaluation/`, com a v0.2 no commit `c7bb317`
+  deste serviço e o backend no commit `76ccaa1`. Um comando só mediu as 16 clínicas das duas
+  massas sobre o mesmo build. Durante a execução, a feature store respondeu uma vez com 429, o
+  comando esperou 14 s e repetiu o pedido, e terminou com sucesso.
+- **Massas:** geradas por `scripts/dev/holdout_mass_v2.py` com as sementes 101 e 102 e
+  T = 2026-04-18. O SQL gerado tem sha256
+  `7aea7b26c823329a368c1642facbea32a173f7da93b90ff6a850e5549bb87e10`, na 101, e
+  `952ed7125f0f6a2849c691ad83c901ad8733e655ef940f928b983af432382b58`, na 102. Foram aplicadas como
+  `sail`, por socket, no Postgres local do backend, e gravaram 106273 e 90824 atendimentos, 197097
+  no total, os volumes que o gerador anuncia. O build das features em T levou 23 s.
+- **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
+- **Identidade:** `model_version` `age-band-sequence-0.2.0`, `baseline_model_version`
+  `age-band-popularity-0.1.0`, `feature_version` `v2` e `feature_date` 2026-04-18.
+- **Volume:** 8 clínicas por massa, as 16 avaliáveis. A massa 101 tem 17073 pacientes, 2067 sem
+  data de nascimento, e 9332 unidades no denominador; a 102, 14545, 1749 e 7984. Nenhuma unidade
+  foi excluída por não ter último procedimento. Em todas as clínicas, as unidades da medição batem
+  com as que o gerador conta no resumo e no oráculo.
+- **Oráculo:** o arquivo de cada massa foi lido depois de a medição estar gravada.
+
+As clínicas aparecem nas tabelas pelos oito primeiros caracteres do `tenant_id`, na ordem do resumo
+do gerador:
+
+- **massa 101:** `9d5ffbf8-8119-5ae7-b024-c526ae2f6167`, `3231da22-128f-5e38-93b3-1c55060b9071`,
+  `57803303-9a9c-54a1-bebd-26f6bff74f69`, `6b2df2d8-4ab9-5570-a60b-5c3a22411333`,
+  `fd5ad040-ff63-561a-98cb-bb8225a57305`, `6e0e73b5-97bf-50fc-a1fc-faaaf6e14566`,
+  `7a9a7457-f4db-5871-8e96-aeebffdbfc00` e `3f226d72-2042-5e01-9cca-f1ab0e6d9e53`;
+- **massa 102:** `ac61fba4-520d-5fba-9f8d-ea87c86f0f7c`, `946415d8-b648-5f26-b963-c3c479d45d40`,
+  `bfd2fbc2-a8a8-57c1-a22f-3b1ef7d29225`, `23a72d66-fead-511a-b5cf-803f57e09c4d`,
+  `1473bddd-f4a4-5c12-bb62-dd4717b4f9ca`, `b6660f04-145e-58dd-891d-0ca72883e2d4`,
+  `96cee06a-7849-53d6-a656-4c4d52a7eee0` e `b723d0c0-bae2-500e-b4b3-d5397f3489a7`.
+
+A medição, por clínica. M e B levam os acertos sobre as unidades entre parênteses.
+
+| Massa | Clínica | M | B | M ÷ B | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|
+| 101 | `9d5ffbf8` | 0,5820 (894/1536) | 0,5456 (838/1536) | 1,0668 | 785 / 197 |
+| 101 | `3231da22` | 0,7508 (720/959) | 0,7414 (711/959) | 1,0127 | 430 / 112 |
+| 101 | `57803303` | 0,8023 (909/1133) | 0,7767 (880/1133) | 1,0330 | 529 / 131 |
+| 101 | `6b2df2d8` | 0,6000 (489/815) | 0,6000 (489/815) | 1,0000 | 496 / 79 |
+| 101 | `fd5ad040` | 0,4143 (520/1255) | 0,3801 (477/1255) | 1,0901 | 885 / 150 |
+| 101 | `6e0e73b5` | 0,5793 (398/687) | 0,6084 (418/687) | 0,9522 | 403 / 59 |
+| 101 | `7a9a7457` | 0,5358 (770/1437) | 0,4565 (656/1437) | 1,1738 | 699 / 176 |
+| 101 | `3f226d72` | 0,6861 (1036/1510) | 0,6344 (958/1510) | 1,0814 | 377 / 197 |
+| 102 | `ac61fba4` | 0,6997 (1044/1492) | 0,6823 (1018/1492) | 1,0255 | 559 / 166 |
+| 102 | `946415d8` | 0,6740 (581/862) | 0,6705 (578/862) | 1,0052 | 608 / 108 |
+| 102 | `bfd2fbc2` | 0,6002 (566/943) | 0,6045 (570/943) | 0,9930 | 548 / 128 |
+| 102 | `23a72d66` | 0,6340 (854/1347) | 0,6244 (841/1347) | 1,0155 | 495 / 173 |
+| 102 | `1473bddd` | 0,7405 (665/898) | 0,7461 (670/898) | 0,9925 | 351 / 114 |
+| 102 | `b6660f04` | 0,6582 (518/787) | 0,6455 (508/787) | 1,0197 | 373 / 79 |
+| 102 | `96cee06a` | 0,5773 (478/828) | 0,5374 (445/828) | 1,0742 | 465 / 84 |
+| 102 | `b723d0c0` | 0,5405 (447/827) | 0,4800 (397/827) | 1,1259 | 701 / 103 |
+
+Com o oráculo, por clínica. A captura só é calculada nas elegíveis, como no item 1.
+
+| Massa | Clínica | O | (ii) | P | O − P | Elegível | Captura | M ÷ O |
+|---|---|---|---|---|---|---|---|---|
+| 101 | `9d5ffbf8` | 0,6050 | 0,6050 | 0,5376 | 0,0674 | sim | 0,5411 | 0,9621 |
+| 101 | `3231da22` | 0,7547 | 0,7547 | 0,7296 | 0,0250 | não | — | 0,9949 |
+| 101 | `57803303` | 0,8523 | 0,8373 | 0,7674 | 0,0848 | sim | 0,3017 | 0,9414 |
+| 101 | `6b2df2d8` | 0,6373 | 0,6373 | 0,5848 | 0,0525 | sim | 0,0000 | 0,9415 |
+| 101 | `fd5ad040` | 0,5409 | 0,5148 | 0,4080 | 0,1329 | sim | 0,2577 | 0,7660 |
+| 101 | `6e0e73b5` | 0,6280 | 0,6262 | 0,5960 | 0,0319 | não | — | 0,9226 |
+| 101 | `7a9a7457` | 0,6157 | 0,6051 | 0,4526 | 0,1631 | sim | 0,4865 | 0,8703 |
+| 101 | `3f226d72` | 0,7417 | 0,7346 | 0,6441 | 0,0976 | sim | 0,5294 | 0,9250 |
+| 102 | `ac61fba4` | 0,7143 | 0,7094 | 0,6903 | 0,0240 | não | — | 0,9796 |
+| 102 | `946415d8` | 0,6505 | 0,6505 | 0,6456 | 0,0049 | não | — | 1,0362 |
+| 102 | `bfd2fbc2` | 0,6414 | 0,6355 | 0,6207 | 0,0207 | não | — | 0,9358 |
+| 102 | `23a72d66` | 0,6437 | 0,6437 | 0,6328 | 0,0110 | não | — | 0,9849 |
+| 102 | `1473bddd` | 0,7407 | 0,7396 | 0,7248 | 0,0158 | não | — | 0,9998 |
+| 102 | `b6660f04` | 0,6740 | 0,6740 | 0,6153 | 0,0587 | sim | 0,2164 | 0,9765 |
+| 102 | `96cee06a` | 0,6552 | 0,6444 | 0,5380 | 0,1172 | sim | 0,3401 | 0,8812 |
+| 102 | `b723d0c0` | 0,5901 | 0,5901 | 0,4586 | 0,1315 | sim | 0,4597 | 0,9160 |
+
+O critério é por massa. Com oito clínicas avaliáveis por massa, o p10 do "não perder" é a menor
+razão M ÷ B das oito; o da captura é a menor entre as elegíveis, porque ⌈0,1·n⌉ = 1 para n de 3
+a 10.
+
+| Medida | Massa 101 | Massa 102 |
+|---|---|---|
+| Clínicas elegíveis | 6 | 3 |
+| (a) Captura no p10, corte `≥ 0.50` | 0,0000 (`6b2df2d8`), reprova | 0,2164 (`b6660f04`), reprova |
+| (b) M ÷ B no p10, corte `≥ 0.97` | 0,9522 (`6e0e73b5`), reprova | 0,9925 (`1473bddd`), passa |
+| **Desfecho pelo item 1** | **reprovaria** | **reprovaria** |
+| Reportado: M ÷ B no p10 contra 1,3 | 0,9522, abaixo | 0,9925, abaixo |
+| Reportado: hit@3 no p10 contra 0,70 | 0,4143 (`fd5ad040`), abaixo | 0,5405 (`b723d0c0`), abaixo |
+
+As duas massas têm três ou mais elegíveis, e as duas são avaliadas. A M ÷ O de cada clínica está na
+tabela do oráculo.
+
+O comando de avaliação imprime um gate só, sobre as 16 clínicas juntas, com o p10 em 0,9925 e
+reprovado. Esse número mistura as duas massas e não é o reportado pelo item 1, que é o da tabela
+acima, por massa. As clínicas abaixo do baseline são as mesmas nas duas leituras: `6e0e73b5`, na
+101, e `bfd2fbc2` e `1473bddd`, na 102.
+
+O que o número diz, e só sobre estas duas massas:
+
+- **Na 101, as duas medidas reprovam.** Das seis elegíveis, duas capturam mais que 0,50
+  (`9d5ffbf8` e `3f226d72`) e quatro menos. Na `6b2df2d8`, o modelo e o baseline acertam o mesmo
+  número de unidades, 489 de 815, e a captura é zero. O "não perder" reprova pela `6e0e73b5`, que
+  não é elegível.
+- **Na 102, só a captura reprova.** A massa tem três elegíveis, o mínimo para ser avaliada, e as
+  três capturam menos que 0,50. O "não perder" passa: a menor razão é 0,9925.
+- **B e P.** B fica até 0,0302 acima de P, na `b6660f04`, e até 0,0279 abaixo, na
+  `fd5ad040`. Na `946415d8`, M fica 0,0235 acima de O, numa clínica com O − P de 0,0049. Pelas
+  limitações abaixo, isso é ruído ou diferença de serviço, e não é corrigido.
+- **O recuo.** O `low_confidence` do modelo vai de 351 de 898 unidades, na `1473bddd`, a 885 de
+  1255, na `fd5ad040`. O relatório não separa o recuo total do parcial nem diz a causa.
+
+O resultado entra como está. O critério, as faixas e o protocolo não mudam por ele.
+
+**Reprodução.** O gerador v2 e a medição estão no [README](../../README.md). Com a mesma semente e
+a mesma T, a massa é refeita num banco recriado, porque o gerador recusa rodar se as clínicas da
+semente já existem.
 
 ### 6. O que passar mostra
 
