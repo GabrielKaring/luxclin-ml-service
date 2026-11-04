@@ -88,7 +88,7 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 | `GET /api/ml/procedure-propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band`, `low_confidence` e a evidência agregada de cada recomendação |
 | `GET /api/ml/procedure-propensity?age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente, com a mesma evidência agregada por recomendação |
-| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas, os três eixos de identidade, `age_band` e `low_confidence` |
+| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas e a coorte de cada sugestão, os três eixos de identidade, `age_band` e `low_confidence` |
 | `GET /api/ml/next-procedure?procedure_id=&age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | as sequências que partem de um procedimento numa faixa etária da clínica, com `confidence`, `lift`, os percentis de dias e a evidência agregada de cada uma |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
@@ -166,11 +166,12 @@ vale para o agregado, que é recusado quando vem de outra clínica, de outra fai
 vez de imputar número sobre a média da população.
 
 As duas rotas de próximo procedimento servem a regra de associação do
-[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), `age-band-sequence-0.1.0`,
-lida da rota `procedure-sequences` da feature store. Para um procedimento X, cada procedimento Y que
-as pacientes da coorte fizeram depois vira uma sugestão com `confidence` (das que fizeram X, a
-fração que fez Y dentro do horizonte), `lift` (quanto ter feito X aumenta a chance de fazer Y,
-comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), na versão do
+[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md),
+`age-band-sequence-0.2.0`, lida da rota `procedure-sequences` da feature store. Para um
+procedimento X, cada procedimento Y que as pacientes da coorte fizeram depois vira uma sugestão com
+`confidence` (das que fizeram X, a fração que fez Y dentro do horizonte), `lift` (quanto ter feito
+X aumenta a chance de fazer Y, comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
 sai por `confidence` decrescente, com desempate pelo `procedure_id`.
 
 A coorte é a da faixa quando ela tem pelo menos `ML_NEXT_PROCEDURE_MIN_SUPPORT` pacientes; abaixo
@@ -182,7 +183,16 @@ sai, e o `lift` vem nulo quando a base de comparação da faixa fica abaixo dele
 `confidence` ele deixaria calcular essa base. Na rota por faixa, `cohort_size` vem nulo abaixo do
 mesmo piso.
 
-Na do paciente, o último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
+Na do paciente, quando a faixa é servida e sai com menos de três sugestões, a lista é completada
+pelas sugestões do geral da clínica para o mesmo último procedimento, depois das da faixa e sem
+repetir procedimento. O geral só é pedido à fonte nesse caso, e só completa a lista quando o
+`cohort_size` dele menos o da faixa alcança `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE`: abaixo disso, a
+diferença entre as duas coortes sairia na mesma resposta, e a lista fica curta. Os pisos e o filtro
+clínico valem igual para as duas coortes. Cada sugestão traz o `age_band` da coorte que a sustenta,
+nulo quando ela vem do geral, e a evidência dela diz essa coorte no texto. A lista não é cortada em
+três.
+
+O último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
 snapshot. A faixa, `missing_age`, a guarda de `ML_PROPENSITY_MIN_AGE` e o filtro de restrição
 clínica funcionam como na propensão. A janela sai em datas, contadas a partir do último
 procedimento: `expected_from`, `expected_on` e `expected_to` são a data dele somada aos três
@@ -192,14 +202,17 @@ Paciente sem nenhum procedimento no snapshot responde `200` com `last_procedure`
 sugestão. Se a clínica não tiver agregado nem para o geral, ou se a paciente estiver abaixo de
 `ML_PROPENSITY_MIN_AGE`, a resposta também é `200`: `last_procedure` vem preenchido, com
 `procedure_name` nulo, porque o nome só chega pelo agregado, e a lista vem vazia. `low_confidence`
-só vem verdadeiro quando foi o geral que se serviu. Se nada foi servido, ele vem falso.
+vem verdadeiro quando há recuo para o geral na resposta: o geral foi servido no lugar da faixa,
+mesmo que nenhuma sugestão tenha saído, ou completou a lista da faixa. Ele vem falso quando a faixa
+foi servida sem nada do geral e quando nada foi servido.
 
 A rota por faixa descreve a coorte e não filtra por restrição clínica. `procedure_id` fora de forma
 e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faixa não pode ser
 servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
 com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
 procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agregado de outra
-`feature_version` ou de `feature_date` posterior à do snapshot.
+`feature_version` ou de `feature_date` posterior à do snapshot, e vale também para o geral que foi
+pedido para completar a lista da faixa.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
@@ -207,7 +220,7 @@ janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`,
 
 ## Avaliação offline do próximo procedimento
 
-O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.1.0` e do baseline
+O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.2.0` e do baseline
 `age-band-popularity-0.1.0` em cada clínica pedida, e aplica o gate do p10 da razão do
 [ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O procedimento, o contrato da
 rota de unidades e as limitações estão no

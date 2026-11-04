@@ -18,6 +18,7 @@ from app.gateways.feature_store import (
 )
 from app.models.evaluation import EvaluationUnitsSnapshot
 from app.services.next_procedure_evaluation import EvaluationSource
+from app.services.next_procedure_service import MODEL_VERSION
 from tests.test_next_procedure_evaluation import (
     CLINICA_A,
     CLINICA_B,
@@ -154,7 +155,7 @@ def test_relatorio_traz_por_clinica_contagens_taxas_recorte_e_identidade_e_fecha
     assert JANELA_DO_DESFECHO in recorte
     identidade = linha_que_comeca_com(bloco_a, "identidade")
     for eixo in (
-        "model_version=age-band-sequence-0.1.0",
+        f"model_version={MODEL_VERSION}",
         "baseline_model_version=age-band-popularity-0.1.0",
         "feature_version=v2",
         f"feature_date={T_ISO}",

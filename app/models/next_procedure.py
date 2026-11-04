@@ -116,10 +116,14 @@ class LastProcedure(BaseModel):
 
 
 class NextProcedureSuggestion(BaseModel):
-    """Um procedimento que a coorte costuma fazer depois do último da paciente, e quando."""
+    """Um procedimento que a coorte costuma fazer depois do último da paciente, e quando.
+
+    `age_band` é a faixa da coorte que sustenta a sugestão, e nulo quando ela vem do geral.
+    """
 
     procedure_id: str
     procedure_name: str
+    age_band: str | None
     confidence: float = Field(ge=0.0, le=1.0)
     lift: float | None = Field(ge=0.0)
     expected_from: date

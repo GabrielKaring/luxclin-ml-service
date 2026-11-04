@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import math
 from datetime import date, timedelta
 from typing import Any
@@ -672,6 +673,7 @@ def test_sem_nenhuma_chave_de_historico_last_procedure_e_nulo_e_sequencias_nao_e
 
     assert resultado.last_procedure is None
     assert resultado.suggestions == []
+    assert resultado.low_confidence is False
     assert fonte.chamadas_sequencias == []
 
 
@@ -926,3 +928,192 @@ def test_log_do_proximo_procedimento_registra_os_tres_eixos_sem_client_id_nem_te
     assert FEATURE_DATE.isoformat() in mensagem
     assert "cliente-super-secreto" not in mensagem
     assert TENANT not in mensagem
+
+
+VALORES_DA_PACIENTE_DA_FAIXA: dict[str, float | None] = {
+    f"procedure_{PROC_A}_days_since_last": 5.0,
+    f"procedure_{PROC_A}_count_lifetime": 1.0,
+    "age_band_years": 25.0,
+}
+
+
+def coorte_de_proc_a(
+    age_band: str | None, cohort_size: int, pares: dict[str, int], **overrides: Any
+) -> ProcedureSequenceSnapshot:
+    return agregado(
+        procedure_id=PROC_A,
+        age_band=age_band,
+        cohort_size=cohort_size,
+        transitions=[
+            transicao(procedure_id=procedimento, patients_count=pacientes, min_age=0)
+            for procedimento, pacientes in pares.items()
+        ],
+        **overrides,
+    )
+
+
+def fonte_da_faixa_e_do_geral(
+    faixa: ProcedureSequenceSnapshot, geral: ProcedureSequenceSnapshot | None
+) -> FontePacienteFalsa:
+    return FontePacienteFalsa(
+        snapshot_paciente(values=VALORES_DA_PACIENTE_DA_FAIXA),
+        agregados={AGE_BAND: faixa, None: geral},
+    )
+
+
+def test_lista_curta_da_faixa_e_completada_pelo_geral_depois_dela_sem_repetir_e_sem_teto() -> None:
+    fonte = fonte_da_faixa_e_do_geral(
+        coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30, "proc-y2": 20}),
+        coorte_de_proc_a(None, 200, {"proc-y2": 180, "proc-g1": 40, "proc-g2": 60, "proc-g3": 100}),
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    assert [item.procedure_id for item in resultado.suggestions] == [
+        "proc-y1",
+        "proc-y2",
+        "proc-g3",
+        "proc-g2",
+        "proc-g1",
+    ]
+    faixas = [item.age_band for item in resultado.suggestions]
+    assert faixas == [AGE_BAND, AGE_BAND, None, None, None]
+    assert resultado.suggestions[1].confidence == pytest.approx(0.4)
+    assert "pacientes de 25-34 anos" in resultado.suggestions[0].evidence.summary
+    assert "pacientes atendidas" in resultado.suggestions[2].evidence.summary
+    assert resultado.suggestions[2].evidence.sample_size == 200
+    assert resultado.age_band == AGE_BAND
+    assert resultado.low_confidence is True
+    assert [chamada[2] for chamada in fonte.chamadas_sequencias] == [AGE_BAND, None]
+
+
+def test_faixa_com_tres_sugestoes_nao_busca_o_geral_nem_e_recusada_por_geral_de_outra_clinica() -> (
+    None
+):
+    fonte = fonte_da_faixa_e_do_geral(
+        coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30, "proc-y2": 25, "proc-y3": 20}),
+        coorte_de_proc_a(None, 200, {"proc-g1": 100}, tenant_id="outra-clinica"),
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    procedimentos = [item.procedure_id for item in resultado.suggestions]
+    assert procedimentos == ["proc-y1", "proc-y2", "proc-y3"]
+    assert all(item.age_band == AGE_BAND for item in resultado.suggestions)
+    assert resultado.low_confidence is False
+    assert [chamada[2] for chamada in fonte.chamadas_sequencias] == [AGE_BAND]
+
+
+@pytest.mark.parametrize(
+    "pares_do_geral",
+    [{"proc-g1": 100}, {"proc-g1": 19}],
+    ids=["geral_com_regras", "geral_sem_regra_acima_do_suporte"],
+)
+def test_faixa_abaixo_do_suporte_serve_o_geral_inteiro_com_low_confidence_verdadeiro(
+    pares_do_geral: dict[str, int],
+) -> None:
+    fonte = fonte_da_faixa_e_do_geral(
+        coorte_de_proc_a(AGE_BAND, 19, {"proc-y1": 19}),
+        coorte_de_proc_a(None, 200, pares_do_geral),
+    )
+
+    resultado = obter_proximo_procedimento(fonte)
+
+    esperado = [item for item, pacientes in pares_do_geral.items() if pacientes >= 20]
+    assert [item.procedure_id for item in resultado.suggestions] == esperado
+    assert all(item.age_band is None for item in resultado.suggestions)
+    assert resultado.age_band is None
+    assert resultado.low_confidence is True
+    assert [chamada[2] for chamada in fonte.chamadas_sequencias] == [AGE_BAND, None]
+
+
+@pytest.mark.parametrize(
+    ("diferenca", "completa"),
+    [(10, True), (9, False), (0, False)],
+    ids=["diferenca_igual_ao_piso", "diferenca_um_abaixo_do_piso", "diferenca_zero"],
+)
+def test_geral_so_completa_a_faixa_quando_a_diferenca_entre_as_coortes_alcanca_o_piso(
+    diferenca: int, completa: bool
+) -> None:
+    fonte = fonte_da_faixa_e_do_geral(
+        coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30}),
+        coorte_de_proc_a(None, 50 + diferenca, {"proc-g1": 25}),
+    )
+
+    resultado = obter_proximo_procedimento(fonte, Settings(propensity_min_disclosure_sample=10))
+
+    esperado = ["proc-y1", "proc-g1"] if completa else ["proc-y1"]
+    assert [item.procedure_id for item in resultado.suggestions] == esperado
+    assert resultado.low_confidence is completa
+    assert resultado.age_band == AGE_BAND
+
+
+@pytest.mark.parametrize(
+    "divergencia",
+    [
+        {"tenant_id": "outra-clinica"},
+        {"procedure_id": PROC_B},
+        {"age_band": "35-44"},
+        {"feature_version": "outra-versao"},
+        {"feature_date": FEATURE_DATE + timedelta(days=1)},
+    ],
+    ids=["tenant_id", "procedure_id", "age_band", "feature_version", "feature_date_posterior"],
+)
+def test_geral_buscado_para_completar_a_faixa_com_identidade_divergente_e_recusado(
+    divergencia: dict[str, Any],
+) -> None:
+    geral = coorte_de_proc_a(None, 200, {"proc-g1": 100}).model_copy(update=divergencia)
+    fonte = fonte_da_faixa_e_do_geral(coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30}), geral)
+
+    with pytest.raises(AggregateIdentityMismatchError):
+        obter_proximo_procedimento(fonte)
+
+
+def test_geral_que_completa_a_faixa_passa_pelos_pisos_e_pelo_filtro_clinico_da_paciente() -> None:
+    geral = agregado(
+        procedure_id=PROC_A,
+        age_band=None,
+        cohort_size=200,
+        transitions=[
+            transicao(procedure_id="proc-livre", patients_count=100, min_age=0),
+            transicao(procedure_id="proc-a-partir-de-18", patients_count=80, min_age=18),
+            transicao(procedure_id="proc-abaixo-do-suporte", patients_count=19, min_age=0),
+            transicao(procedure_id="proc-vetado-na-faixa", patients_count=150, min_age=45),
+        ],
+    )
+    fonte = fonte_da_faixa_e_do_geral(coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30}), geral)
+
+    resultado = obter_proximo_procedimento(fonte, Settings(propensity_clinical_filter_enabled=True))
+
+    assert [item.procedure_id for item in resultado.suggestions] == [
+        "proc-y1",
+        "proc-livre",
+        "proc-a-partir-de-18",
+    ]
+
+
+def test_guarda_da_diferenca_acionada_nao_registra_client_id_nem_valores_da_paciente(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    valores: dict[str, float | None] = {
+        f"procedure_{PROC_A}_days_since_last": 7.25,
+        f"procedure_{PROC_A}_count_lifetime": 3.0,
+        "age_band_years": 27.5,
+    }
+    fonte = FontePacienteFalsa(
+        snapshot_paciente(values=valores, client_id="cliente-super-secreto"),
+        agregados={
+            AGE_BAND: coorte_de_proc_a(AGE_BAND, 50, {"proc-y1": 30}),
+            None: coorte_de_proc_a(None, 55, {"proc-g1": 25}),
+        },
+    )
+
+    resultado = obter_proximo_procedimento(fonte, client_id="cliente-super-secreto")
+
+    assert [item.procedure_id for item in resultado.suggestions] == ["proc-y1"]
+    assert MODEL_VERSION in caplog.text
+    assert "cliente-super-secreto" not in caplog.text
+    for chave, valor in valores.items():
+        assert chave not in caplog.text
+        assert str(valor) not in caplog.text

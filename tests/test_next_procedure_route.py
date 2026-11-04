@@ -116,7 +116,7 @@ def test_devolve_200_com_os_tres_eixos_de_identidade_e_as_regras_da_faixa(
     assert corpo["age_band"] == AGE_BAND
     assert corpo["feature_date"] == "2026-09-01"
     assert corpo["feature_version"] == "v1"
-    assert corpo["model_version"] == "age-band-sequence-0.1.0"
+    assert corpo["model_version"] == "age-band-sequence-0.2.0"
     assert corpo["low_confidence"] is False
     assert corpo["cohort_size"] == 50
     assert corpo["rules"][0]["procedure_id"] == "proc-2"
@@ -334,10 +334,50 @@ def test_devolve_200_com_ultimo_procedimento_e_sugestoes_da_paciente(
     corpo = resposta.json()
     assert corpo["client_id"] == CLIENT_ID
     assert corpo["feature_date"] == "2026-09-01"
-    assert corpo["model_version"] == "age-band-sequence-0.1.0"
+    assert corpo["model_version"] == "age-band-sequence-0.2.0"
     assert corpo["last_procedure"]["procedure_id"] == LAST_PROCEDURE_UUID
     assert corpo["last_procedure"]["days_since"] == 5
     assert corpo["suggestions"][0]["procedure_id"] == "proc-2"
+
+
+def test_rota_do_paciente_serializa_a_faixa_de_cada_sugestao_e_nulo_na_que_vem_do_geral(
+    client_autenticado: TestClient,
+) -> None:
+    geral = agregado_valido(
+        age_band=None, procedure_id=LAST_PROCEDURE_UUID, cohort_size=200
+    ).model_copy(
+        update={
+            "next_procedures": [
+                ProcedureTransition(
+                    procedure_id="proc-3",
+                    procedure_name="Preenchimento",
+                    patients_count=100,
+                    band_count=100,
+                    days_p25=30.0,
+                    days_median=60.0,
+                    days_p75=90.0,
+                )
+            ]
+        }
+    )
+    sobrescreve_fonte_do_paciente(
+        FakePatientNextProcedureSource(
+            snapshot_paciente_valido(),
+            agregados={
+                AGE_BAND: agregado_valido(procedure_id=LAST_PROCEDURE_UUID),
+                None: geral,
+            },
+        )
+    )
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER})
+
+    assert resposta.status_code == 200
+    sugestoes = resposta.json()["suggestions"]
+    assert [(item["procedure_id"], item["age_band"]) for item in sugestoes] == [
+        ("proc-2", AGE_BAND),
+        ("proc-3", None),
+    ]
 
 
 def test_rejeita_requisicao_sem_tenant_na_rota_do_paciente(client_autenticado: TestClient) -> None:

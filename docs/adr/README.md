@@ -36,7 +36,8 @@ o marca como superado. O histórico da decisão é parte do valor.
 Os ADRs 0003 a 0006, o 0013, o 0016 e o 0022 decidem sobre código que **ainda não existe**. Nos
 primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
 já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
-no 0022, a v0.2 do modelo de próximo procedimento, o script da massa de holdout e a medição dela.
+no 0022, o script da massa de holdout e a medição dela, porque a v0.2 que ele mede já é servida
+pelas rotas `/api/ml/next-procedure`.
 O 0005, o 0017 e o 0020 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já
 saem na propensão servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e
 ligá-lo espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o modelo do 0020 é
