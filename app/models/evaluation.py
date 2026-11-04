@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,3 +24,39 @@ class EvaluationUnitsSnapshot(BaseModel):
     horizon_days: int = Field(gt=0)
     suppressed: bool
     units: list[EvaluationUnit]
+
+
+ClinicStatus = Literal["sem_unidade", "suprimida", "sem_avaliacao", "avaliavel"]
+GateStatus = Literal["aprovado", "reprovado", "nao_avaliado"]
+
+
+class ClinicEvaluation(BaseModel):
+    """O hit@3 de uma clínica em T, do modelo e do baseline, só com contagens e taxas."""
+
+    tenant_id: str
+    feature_date: date
+    feature_version: str
+    horizon_days: int
+    model_version: str
+    baseline_model_version: str
+    status: ClinicStatus
+    evaluated_units: int = Field(ge=0)
+    excluded_without_last_procedure: int = Field(ge=0)
+    model_hits: int = Field(ge=0)
+    baseline_hits: int = Field(ge=0)
+    model_hit_rate: float | None
+    baseline_hit_rate: float | None
+    model_low_confidence: int = Field(ge=0)
+    baseline_low_confidence: int = Field(ge=0)
+    ratio: float | None
+
+
+class GateResult(BaseModel):
+    """O percentil 10 da razão entre as clínicas avaliáveis, e as que ficaram abaixo."""
+
+    status: GateStatus
+    threshold: float
+    evaluable_clinics: int = Field(ge=0)
+    p10: float | None
+    below_threshold: list[str]
+    below_baseline: list[str]
