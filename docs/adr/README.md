@@ -32,10 +32,13 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0020 | [Modelo de próximo procedimento por coorte etária](0020-modelo-de-proximo-procedimento-por-coorte.md) | Confiança, lift, os dois pisos e o corte hit@3 contra a popularidade da faixa |
 | 0021 | [Contrato das unidades de avaliação e procedimento do hit@3](0021-contrato-das-unidades-de-avaliacao.md) | A rota que entrega a paciente em T sem identificá-la, e como o gate do 0020 é calculado |
 | 0022 | [Próximo procedimento v0.2: a lista da faixa completada pela coorte geral](0022-lista-da-faixa-completada-pela-coorte-geral.md) | A origem de cada sugestão, o `low_confidence` com duas coortes e o holdout que mede a v0.2 |
+| 0023 | [Próximo procedimento: critério duplo, massa sorteada e até três tentativas](0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md) | Captura do ganho possível sobre a popularidade e não perder para ela, o gerador v2 com padrão sorteado, o oráculo de cada massa e as sementes fixas |
 
-Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos
+Os ADRs 0003 a 0006, o 0013, o 0016 e o 0023 decidem sobre código que **ainda não existe**. Nos
 primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
-já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava).
+já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
+no 0023, o gerador da massa v2, o oráculo que ele calcula e as versões do próximo procedimento que
+o protocolo dele vai medir.
 O 0005, o 0017, o 0020 e o 0022 estão a cavalo entre as duas listas: os três eixos que o 0005
 exige já saem na propensão servida, e o resto dele espera o treino; o filtro do 0017 existe,
 desligado, e ligá-lo espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o
