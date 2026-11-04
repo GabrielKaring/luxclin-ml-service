@@ -41,9 +41,10 @@ exige já saem na propensão servida, e o resto dele espera o treino; o filtro d
 desligado, e ligá-lo espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o
 modelo do 0020 é servido pelas rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a
 popularidade da faixa, que ele fixou antes das rotas como o 0006 exige, foi medida só sobre dado de
-seed sintético, e sobre dado real ainda não foi; a v0.2 do 0022 já é servida pelas mesmas rotas, e
-o script da massa de holdout existe em `scripts/dev/`, mas a medição no holdout, que é o aceite
-dela, ainda não foi feita. Todos valem como contrato
+seed sintético, e sobre dado real ainda não foi; a v0.2 do 0022 já é servida pelas mesmas rotas e
+foi medida na massa sintética de holdout que o script de `scripts/dev/` gera, onde reprovou o
+gate, com o resultado registrado no próprio 0022; sobre dado real, também ainda não foi. Todos
+valem como contrato
 para as histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016
 endereçam quem estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa
 existe em `app/gateways/feature_store.py`, consumido pela rota de features. O 0021 também saiu: o

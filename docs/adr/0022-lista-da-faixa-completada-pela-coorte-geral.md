@@ -1,6 +1,6 @@
 # ADR 0022 — Próximo procedimento v0.2: a lista da faixa completada pela coorte geral
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-04 (ver item 6, "Resultado medido sobre massa de holdout")
 - **Data:** 2026-11-04
 - **Atualiza:** os itens 1 e 5 do ADR [0020](0020-modelo-de-proximo-procedimento-por-coorte.md) na
   rota do paciente, que passa a montar a lista com duas coortes; o item 4, cuja frase do geral passa
@@ -168,7 +168,107 @@ O aceite da v0.2 é medido numa massa que não foi usada no desenho:
   versões, com o p10, o gate e as limitações.
 
 O resultado entra neste ADR, numa seção própria acrescentada ao fim do item por emenda, no formato
-do "Resultado medido sobre seed sintético" do 0020.
+do "Resultado medido sobre seed sintético" do 0020. Ele está logo abaixo, em "Resultado medido
+sobre massa de holdout".
+
+#### Resultado medido sobre massa de holdout
+
+**Medido sobre massa sintética de holdout, não representa clínica real.** O número diz como a v0.1,
+a v0.2 e o baseline se saem numa massa com padrão conhecido, que não guiou o desenho, medidos pelo
+procedimento do ADR [0021](0021-contrato-das-unidades-de-avaliacao.md). Ele não aprova nem reprova o
+modelo para clínica nenhuma.
+
+- **Medição:** em 2026-11-04, pelo comando de `app/evaluation/`, com a v0.1 no commit `ca57ba8` e a
+  v0.2 no commit `0dab665` deste serviço, as duas sobre a mesma massa e o mesmo build.
+- **Massa:** gerada por `scripts/dev/holdout_mass.py` com a semente 20261231, T = 2026-04-18 e 3
+  clínicas, a quantidade padrão. O SQL gerado tem sha256
+  `bb75822ef4d730ce4a4513e6230c5b03d635ce6f98fe26a75c41508fa9326cf3`. Foi aplicado por `psql`, por
+  socket, no Postgres local do backend, e gravou 9381 atendimentos, o total que o script anuncia.
+  As features em T saíram de `ml:build-features --date=2026-04-18`.
+- **Clínicas:** Delta (`091a1dc2-6129-5bff-8373-bd99e9328237`), Épsilon
+  (`c7e45aa9-ef6e-55c0-b319-c8a35f2df343`) e Zeta (`ed9be269-a4cd-5fc3-aeca-2ddb691f2a68`), com 620,
+  500 e 420 pacientes, das quais 70, 68 e 41 sem data de nascimento, e 3813, 2988 e 2580
+  atendimentos. As coortes (faixa, procedimento) com 20 ou mais pacientes são 43, 38 e 32 de 56.
+- **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
+- **Identidade:** `model_version` `age-band-sequence-0.1.0` e `age-band-sequence-0.2.0`,
+  `baseline_model_version` `age-band-popularity-0.1.0`, `feature_version` `v2` e `feature_date`
+  2026-04-18, nas duas versões.
+- **Volume:** 3 clínicas, as 3 avaliáveis. São 828 unidades no denominador, 335 na Delta, 264 na
+  Épsilon e 229 na Zeta, e 0 excluídas por não terem último procedimento.
+
+O baseline é o mesmo nas duas versões, e as linhas dele se repetem.
+
+| Clínica | Versão | hit@3 do modelo | hit@3 do baseline | Razão | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|
+| Delta | v0.1 | 0,5134 (172/335) | 0,5642 (189/335) | 0,9101 | 197 / 38 |
+| Delta | v0.2 | 0,6687 (224/335) | 0,5642 (189/335) | 1,1852 | 335 / 38 |
+| Épsilon | v0.1 | 0,3902 (103/264) | 0,5417 (143/264) | 0,7203 | 197 / 58 |
+| Épsilon | v0.2 | 0,5492 (145/264) | 0,5417 (143/264) | 1,0140 | 264 / 58 |
+| Zeta | v0.1 | 0,4978 (114/229) | 0,5677 (130/229) | 0,8769 | 192 / 28 |
+| Zeta | v0.2 | 0,5721 (131/229) | 0,5677 (130/229) | 1,0077 | 229 / 28 |
+
+O p10 pelo nearest-rank, sobre n = 3 clínicas avaliáveis, é o ⌈0,1·n⌉-ésimo menor valor; como
+⌈0,3⌉ = 1, é a menor razão.
+
+- **v0.1: gate reprovado.** O p10 é 0,7203, o da Épsilon. As três clínicas ficaram abaixo do corte
+  e abaixo do baseline.
+- **v0.2: gate reprovado.** O p10 é 1,0077, o da Zeta. As três clínicas ficaram abaixo do corte, e
+  nenhuma ficou abaixo do baseline.
+
+O resultado entra como está. Pelo protocolo acima, nem o corte nem a regra são ajustados depois
+dele.
+
+O que o número diz, e só sobre esta massa:
+
+- **A v0.2 melhora a v0.1 em todas as clínicas.** Os acertos do modelo sobem de 172, 103 e 114 para
+  224, 145 e 131. Com isso o modelo sai de abaixo do baseline, na v0.1, para no mínimo empatado com
+  ele, na v0.2: a Épsilon e a Zeta passam o baseline por 2 e por 1 acerto.
+- **A melhora não alcança o corte.** Na v0.2, nenhuma clínica do holdout chega a 1,3; a maior razão
+  é a da Delta, 1,1852.
+- **O recuo.** Na v0.2, todas as respostas do modelo saíram com `low_confidence`: 335 de 335 na
+  Delta, 264 de 264 na Épsilon e 229 de 229 na Zeta. Pelo item 2, toda lista teve recuo para o
+  geral, total ou parcial. O relatório não separa os dois casos nem diz a causa; o número é coerente
+  com a faixa raramente sustentar três regras nesta massa, mas isso é leitura, e não foi medido.
+- **A guarda da diferença entre as coortes.** O relatório não diz quantas listas ela impediu de
+  completar, e esta medição não diz nada sobre isso.
+- **O desenvolvimento aprova, o holdout não.** Na massa do seeder do backend, o conjunto de
+  desenvolvimento, a v0.2 do commit `0dab665` aprova o gate, com o p10 em 1,3857. O número fica só
+  como registro e não vale como aceite, pelo Contexto. A distância entre as duas massas é o risco
+  que este protocolo existe para expor: a v0.2 foi desenhada olhando o seed do backend, e na massa
+  que não guiou o desenho ela não passa. A tabela do desenvolvimento, na mesma T e no mesmo recorte:
+
+| Clínica | Status | hit@3 do modelo | hit@3 do baseline | Razão | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|
+| Alfa | `avaliavel` | 0,7340 (276/376) | 0,4601 (173/376) | 1,5954 | 269 / 53 |
+| Beta | `avaliavel` | 0,7212 (194/269) | 0,5204 (140/269) | 1,3857 | 238 / 52 |
+| Gama | `sem_avaliacao` | 0,0000 (0/18) | 0,6111 (11/18) | sem razão | 18 / 18 |
+
+**Desfecho pela regra do item 7 do 0020.** O gate reprova, e por isso a v0.2 não está aceita para
+exibição. Nenhuma clínica avaliável ficou abaixo do baseline na v0.2, e não há clínica a esconder
+pela regra "clínica avaliável abaixo do baseline não exibe". Ligar o resultado à exibição continua
+sendo da jornada do painel (LUX-124), e este registro não decide por ela. O próximo passo, qualquer
+que seja, é decisão nova, com o corte escrito antes, como o 0006 exige.
+
+**Limitações.**
+
+- As do ADR 0021: o status e a exclusão dos atendimentos lidos no estado de hoje, não no de T, que
+  é viés de seleção; a regra da primeira X da coorte aplicada à última X da unidade; só entra quem
+  voltou no horizonte; um `feature_version` só por resposta, o da última linha escrita em T; e o
+  corte único, sem janela deslizante.
+- A massa é sintética e tem padrão plantado: cada procedimento tem um sucessor preferido, que muda a
+  partir dos 45 anos, e a paciente o segue com chance de 0,5 a cada visita. O resultado mede se a
+  regra recupera um sinal que foi posto ali, e não se esse sinal existe numa clínica.
+- O backend que serviu a medição, no commit `039181d`, tinha mudanças locais não commitadas de
+  outra frente, e o build das features rodou o código dessa árvore, com elas. Os snapshots em T por
+  clínica (620, 500 e 420) batem com os pacientes que o script anuncia, e as unidades (335, 264 e
+  229), com as unidades em T dele; que as mudanças não tiveram efeito não foi medido num backend
+  limpo.
+- A medição sobre dado real continua pendente nos termos do item 7 do 0020.
+
+**Reprodução.** A massa e a medição estão no [README](../../README.md), nas seções "Massa de
+holdout para desenvolvimento" e "Avaliação offline do próximo procedimento". Com a mesma semente e a
+mesma T, a massa é refeita num banco recriado, porque o script recusa rodar se as clínicas da
+semente já existem.
 
 ### 7. Exceção de fronteira do script de massa
 
