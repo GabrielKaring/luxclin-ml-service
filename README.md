@@ -17,6 +17,7 @@ app/
   core/            # configuração, multi-tenant, log, contexto e tratamento de erro
   services/        # regras de aplicação
   gateways/        # acesso a fonte externa, hoje a feature store
+  evaluation/      # comando da avaliação offline do próximo procedimento
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
@@ -203,6 +204,83 @@ procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agreg
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
 janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
+
+## Avaliação offline do próximo procedimento
+
+O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.1.0` e do baseline
+`age-band-popularity-0.1.0` em cada clínica pedida, e aplica o gate do p10 da razão do
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O procedimento, o contrato da
+rota de unidades e as limitações estão no
+[ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md). O código está em `app/evaluation/`.
+
+**Pré-requisitos.**
+
+- A janela do desfecho precisa ter fechado: T + `horizon_days` ≤ hoje. Com 180 dias de horizonte, T é no
+  máximo hoje − 180. Fora disso o backend responde `422`
+  ([ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md) §1), e o comando não distingue esse
+  caso: ele aparece como `Feature store indisponível.`, com código `1`.
+- T precisa estar materializado no backend para toda clínica pedida:
+
+```bash
+sail artisan ml:build-features --date=2026-04-18
+```
+
+**Comando.** `--feature-date` é obrigatório, no formato `AAAA-MM-DD`. `--tenant-id` é obrigatório e se
+repete, uma clínica por ocorrência; a clínica repetida é avaliada uma vez só. As clínicas são avaliadas
+em sequência.
+
+```bash
+poetry run python -m app.evaluation --feature-date 2026-04-18 \
+  --tenant-id <tenant-id da clínica> --tenant-id <tenant-id de outra clínica>
+```
+
+Sem Poetry na máquina, o mesmo comando roda num container descartável. O container precisa alcançar a
+feature store: passe a rede do compose do backend em `--network` e a URL vista de dentro dela.
+
+```bash
+docker run --rm -v "$PWD":/w -w /w -e POETRY_CACHE_DIR=/tmp/pc -e HOME=/tmp \
+  --network <rede do compose do backend> \
+  -e ML_FEATURE_STORE_URL=http://<host do backend>/api/internal/feature-store \
+  -e ML_FEATURE_STORE_TOKEN=<token da feature store> \
+  python:3.12-slim sh -c 'pip install -q poetry==2.1.1 && poetry install -q && \
+    poetry run python -m app.evaluation --feature-date 2026-04-18 --tenant-id <tenant-id da clínica>'
+```
+
+O comando lê a mesma [configuração](#configuração) do serviço, então o modelo e o baseline são medidos
+com os pisos e as faixas que estão valendo.
+
+**Saída.** O relatório vai para stdout e não leva `unit_id`, `values` nem nenhum outro dado de
+unidade. Nada é gravado em arquivo. O relatório traz:
+
+- **no topo:** T e o `model_version` de cada lado;
+- **por clínica:**
+  - o `status` (`sem_unidade`, `suprimida`, `sem_avaliacao` ou `avaliavel`);
+  - as unidades no denominador e as excluídas por não terem último procedimento;
+  - o hit@3 do modelo e o do baseline, com acertos ÷ denominador;
+  - a razão modelo/baseline, que vem como `∞ (baseline zerou)` quando o baseline não acertou nenhuma e o
+    modelo acertou, e como `sem razão` quando a clínica não é avaliável;
+  - quantas respostas de cada lado vieram com `low_confidence`;
+  - o recorte temporal: T, o `horizon_days` e a janela do desfecho `(T, T + horizon_days]`;
+  - os eixos de identidade: os dois `model_version`, a `feature_version` e a `feature_date`;
+- **o gate:** `aprovado`, `reprovado` ou `nao_avaliado`, com o número de clínicas avaliáveis, o p10 e
+  as clínicas abaixo do corte e abaixo do baseline;
+- **as limitações** do ADR 0021, numa linha.
+
+Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de feature
+de idade ausente, que sai uma vez por lado: dois por unidade avaliada sem idade e um por unidade
+excluída por não ter último procedimento. Com `--verbose`, sai também o `INFO` de cada resposta
+servida, dois por unidade avaliada, um por lado, e o de cada clínica avaliada. Também sai a linha
+`HTTP Request: GET <url> ...` do `httpx` a cada requisição à feature store, com a URL e os parâmetros
+dela, que levam a data e o procedimento, mas nenhum dado de paciente. O `ML_LOG_LEVEL` não vale para o
+comando.
+
+**Códigos de saída:**
+
+| Código | Quando |
+| --- | --- |
+| `0` | O relatório saiu inteiro. Vale também para gate reprovado ou não avaliado, porque o resultado é dado e não falha. |
+| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; ou falha da feature store, o que inclui o `422` de T + `horizon_days` depois de hoje, que aparece como `Feature store indisponível.` |
+| `2` | Argumento ausente ou inválido. |
 
 ## Token de serviço: geração e rotação
 

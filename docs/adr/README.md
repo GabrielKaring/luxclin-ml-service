@@ -32,18 +32,19 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0020 | [Modelo de próximo procedimento por coorte etária](0020-modelo-de-proximo-procedimento-por-coorte.md) | Confiança, lift, os dois pisos e o corte hit@3 contra a popularidade da faixa |
 | 0021 | [Contrato das unidades de avaliação e procedimento do hit@3](0021-contrato-das-unidades-de-avaliacao.md) | A rota que entrega a paciente em T sem identificá-la, e como o gate do 0020 é calculado |
 
-Os ADRs 0003 a 0006, o 0013, o 0016 e o 0021 decidem sobre código que **ainda não existe**. Nos
-primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
-já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
-no 0021, o consumidor da rota de unidades de avaliação e a avaliação que roda sobre ela. O 0005, o
-0017 e o 0020 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na propensão
-servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e ligá-lo espera o
-catálogo declarado e a decisão sobre a vigência da regra clínica; o modelo do 0020 é servido pelas
-rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a popularidade da faixa, que ele fixou
-antes das rotas como o 0006 exige, ainda não foi medida. Todos valem como contrato para as
-histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem
-estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
-`app/gateways/feature_store.py`, consumido pela rota de features.
+Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
+treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
+nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005, o
+0017 e o 0020 estão a cavalo entre as duas listas: os três eixos que o 0005 exige já saem na
+propensão servida, e o resto dele espera o treino; o filtro do 0017 existe, desligado, e ligá-lo
+espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o modelo do 0020 é
+servido pelas rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a popularidade da faixa,
+que ele fixou antes das rotas como o 0006 exige, ainda não foi medida. Todos valem como contrato
+para as histórias de ML que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016
+endereçam quem estiver do outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa
+existe em `app/gateways/feature_store.py`, consumido pela rota de features. O 0021 também saiu: o
+consumidor da rota de unidades está no mesmo gateway, e a avaliação que roda sobre ela, em
+`app/services/next_procedure_evaluation.py` e no comando de `app/evaluation/`.
 
 Os ADRs 0007 a 0012, o 0014, o 0015, o 0018 e o 0019 são de outra natureza: decidem sobre código que
 **já existe**. O ferramental de qualidade veio da US-INFRA-005, os 0008 a 0010 da US-INFRA-006, e o
