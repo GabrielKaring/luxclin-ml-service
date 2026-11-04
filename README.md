@@ -374,6 +374,69 @@ sail artisan ml:build-features --date=2026-04-18
 Para gerar de novo com a mesma semente, recrie o banco do backend antes. Para outra massa, use
 outra semente.
 
+O v1 não muda: ele continua sendo a massa reproduzível da medição do ADR 0022.
+
+### Gerador v2: padrão sorteado e oráculo
+
+`scripts/dev/holdout_mass_v2.py` gera a massa das tentativas do
+[ADR 0023](docs/adr/0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md). No v2, o padrão
+de cada clínica é sorteado pela semente, nas faixas do §2 do ADR: o catálogo, a popularidade, os
+perfis etários, o sucessor por perfil e procedimento, a intensidade do sinal e o tamanho. A agenda
+tem número de profissionais proporcional ao tamanho, para manter a carga do v1: um para cada 155
+pacientes, e nunca menos que 4. Nas massas medidas (pior carga 155 por profissional, a do v1),
+nenhuma visita foi adiada nem descartada por falta de horário. O resto é igual ao v1. A massa tem sempre oito clínicas, e a mesma semente e o mesmo T geram o mesmo
+SQL e o mesmo oráculo.
+
+A guarda, a transação única, o `ANALYZE` e a marcação sintética são os do v1. O nome das clínicas
+traz "Holdout sintético ML v2" e "(não representa clínica real)", e o documento é
+`SINT2-<semente>-<n>`. Os identificadores, os documentos e os e-mails não colidem com os do v1 para
+a mesma semente.
+
+| Opção | Padrão | O que é |
+| --- | --- | --- |
+| `--cutoff` | obrigatório | T, no formato `AAAA-MM-DD`, com T + 195 dias antes de hoje |
+| `--seed` | obrigatório | semente da massa, de 1 a 99999999; as do protocolo estão no ADR 0023 §4 |
+| `--oracle` | obrigatório | arquivo em que o oráculo é gravado |
+| `--today` | a data de hoje | hoje, só para conferir que T + 195 dias já passou |
+
+O que sai, e onde:
+
+- **SQL**, em stdout, como no v1;
+- **resumo**, em stderr: a semente, T, a janela do desfecho e, por `tenant_id`, as pacientes, as
+  sem nascimento, as unidades em T e os atendimentos. Nenhum parâmetro sorteado, nenhuma contagem
+  por procedimento ou por faixa;
+- **oráculo**, só no arquivo de `--oracle`: um JSON com a semente, T e, por `tenant_id`, `units`,
+  `oracle_i`, `oracle_ii` e `popularity`, como no ADR 0023 §3. O script recusa, com código `2` e
+  sem SQL, o caminho `-`, um caminho que seja o stdout ou o stderr, e o que não for arquivo comum.
+  Se o arquivo não puder ser gravado, ele sai com código `1`, também sem SQL.
+
+O arquivo do oráculo de uma massa de tentativa só é aberto depois de a medição dela estar
+registrada (ADR 0023 §3 e §5). Gerar, aplicar e medir seguem o roteiro do v1:
+
+```bash
+python3 -m scripts.dev.holdout_mass_v2 --cutoff 2026-04-18 --seed <semente> \
+  --oracle /tmp/oraculo-<semente>.json > /tmp/holdout-v2.sql
+```
+
+### Simulação de viabilidade do critério
+
+`scripts/dev/criteria_viability.py` refaz a simulação que fixou o tamanho e o número de clínicas
+do ADR 0023 §2. Ela sorteia as clínicas pelas mesmas regras do gerador v2, sem gerar massa e sem
+banco, e mede em quantas massas o modelo ideal, que serve o top-3 do oráculo (ii), passa nos dois
+critérios do §1, com as unidades sorteadas como a avaliação mede.
+
+```bash
+python3 -m scripts.dev.criteria_viability --seed 9911
+```
+
+A saída vai para stdout, em duas tabelas de faixa de pacientes por número de clínicas: a chance de
+passar nos dois critérios, com a de ter três ou mais elegíveis, e a chance de o oráculo (i) passar
+da meta de 0,70 e do gate de 1,3, que o ADR só reporta. Sem opção, ela roda as sete faixas e as
+colunas de 6, 7 e 8 clínicas do ADR, com 1000 massas por célula, o que leva perto de vinte
+minutos. `--masses`, `--clinics` e `--sizes` (no formato `1200-2800`) recortam a tabela. As
+sementes do protocolo (101, 102 e 201 a 203) são recusadas. A simulação é aproximada, e o ADR
+registra como nas Limitações.
+
 ## Token de serviço: geração e rotação
 
 `ML_SERVICE_TOKEN` aceita **mais de um token**, separados por vírgula, e qualquer um deles

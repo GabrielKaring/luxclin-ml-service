@@ -53,8 +53,9 @@ menor das três:
 
 Por clínica isolada, a razão do oráculo sobre a popularidade passa de 1,3 em 12% das clínicas, com
 mediana de 1,12. Nas faixas do item 2, a popularidade da faixa já acerta perto do que o padrão
-permite, e nem quem conhece os parâmetros chega a 0,70 ou a 1,3. Os dois cortes reprovariam
-qualquer versão por construção, e o resultado não diria nada sobre o modelo.
+permite, e mesmo quem conhece os parâmetros chega a 0,70 em cerca de 3% das massas e a 1,3 em
+cerca de 0,2%. Os dois cortes são praticamente inalcançáveis: reprovariam quase qualquer versão, e
+o resultado não diria nada sobre o modelo.
 
 Restavam duas saídas: estreitar as faixas até os cortes caberem, ou trocar o corte. Estreitar
 seria escolher o dado para passar. O corte passa a medir a fração do ganho possível sobre a
@@ -109,7 +110,8 @@ massa**. Ela conta como tentativa feita, não passa, e a massa não é trocada.
 
 **Só reportados, sem corte:** a razão M ÷ B no p10 contra o 1,3 do item 7 do 0020, o hit@3 do
 modelo no p10 contra a meta de 0,70, e a razão M ÷ O de cada clínica. Os dois primeiros são
-inalcançáveis por construção nas faixas do item 2, pelo Contexto. O terceiro fica como leitura: a
+praticamente inalcançáveis nas faixas do item 2: pelo Contexto, o oráculo (i) passa deles em cerca
+de 3% das massas, no 0,70, e em cerca de 0,2%, no 1,3. O terceiro fica como leitura: a
 popularidade sozinha já fica perto do oráculo, e M ÷ O mal separa o modelo dela.
 
 O resto não muda: a unidade, a métrica, a lista curta contando como servida, o baseline, a amostra
@@ -140,13 +142,16 @@ desenha o modelo não o escolhe. O gerador é determinístico pela semente, como
 | Intensidade do sinal | Probabilidade de seguir o padrão, uniforme em [0,2; 0,7], uma por clínica |
 | Tamanho | Pacientes por clínica, inteiro uniforme de 1.200 a 2.800 |
 
-**Tamanho das clínicas e oito clínicas por massa.** Nenhum dos dois é sorteado. Os dois foram
-escolhidos pela simulação do Contexto, e mudam a precisão da medição, e não o padrão: as faixas
-acima são as mesmas em qualquer tamanho. A regra foi a menor massa, primeiro em pacientes por
-clínica e depois em número de clínicas, até 3.000 pacientes e 8 clínicas, em que o modelo ideal do
-item 3, medido com unidades sorteadas, passa nos dois critérios do item 1 em pelo menos 80% das
-massas, **com margem acima do erro de simulação observado entre repetições**. A massa não avaliada
-por falta de elegíveis conta como reprovação.
+**Tamanho das clínicas e oito clínicas por massa.** A faixa de tamanho e o número de clínicas não
+são sorteados; o tamanho de cada clínica é sorteado dentro da faixa, pela tabela acima. A faixa e o
+número foram escolhidos pela simulação do Contexto, e mudam a precisão da medição, e não o padrão:
+as outras faixas acima são as mesmas em qualquer tamanho. A regra foi a menor massa, primeiro em
+pacientes por clínica e depois em número de clínicas, até 3.000 pacientes e 8 clínicas, em que o
+modelo ideal do item 3, medido com unidades sorteadas, passa nos dois critérios do item 1 em pelo
+menos 80% das massas, **com margem acima do erro de simulação observado entre repetições**. O erro
+é medido pela amplitude entre repetições: a mesma célula rodada três vezes, com sementes de
+simulação diferentes, de 1000 massas cada. A margem existe com as três repetições acima de 0,80.
+A massa não avaliada por falta de elegíveis conta como reprovação.
 
 Cerca de 60% das clínicas sorteadas são elegíveis, em qualquer tamanho, e a chance de uma massa
 ter três ou mais delas depende só do número de clínicas:
@@ -170,9 +175,10 @@ A chance de o modelo ideal passar nos dois, em 1000 massas por célula:
 Com seis clínicas, nenhum tamanho chega a 0,80: a chance de ter três elegíveis fica em cerca de
 0,84, e quase toda massa avaliada teria de passar. A primeira célula que chega a 0,80 é a de 1.200
 a 2.800 pacientes com sete clínicas, e ela foi **descartada** por estar dentro do erro: em três
-rodadas, a chance foi de 0,793 a 0,810. A escolhida é a seguinte na ordem, 1.200 a 2.800 pacientes
-com oito clínicas, que deu de 0,817 a 0,840 em três rodadas, todas acima de 0,80 por mais que a
-variação vista entre as repetições. Uma massa de oito clínicas tem, em média, 4,8 a 4,9 elegíveis.
+rodadas, a chance foi de 0,793 a 0,810, e a amplitude de 0,017 cruza o 0,80. A escolhida é a
+seguinte na ordem, 1.200 a 2.800 pacientes com oito clínicas, que deu de 0,817 a 0,840 em três
+rodadas, uma amplitude de 0,023, com as três acima de 0,80 e a menor 0,017 acima dele. Uma massa
+de oito clínicas tem, em média, 4,8 a 4,9 elegíveis.
 
 **Custo.** Pela razão do v1, de cerca de seis atendimentos por paciente, uma massa de oito clínicas
 de 2.000 pacientes em média tem perto de 16.000 pacientes e 100.000 atendimentos, cerca de dez
@@ -187,8 +193,17 @@ popularidade da clínica. A primeira visita sai da popularidade, como no v1.
 O resto é igual ao v1: a distribuição de idades de 18 a 70 anos, com os mesmos pesos; 12% das
 pacientes sem data de nascimento; o procedimento extra do mesmo dia, com 0,08, pela popularidade; os
 não concluídos, com 0,08; a chance de retorno, 0,55; o ruído de quem não volta, 0,25; o histórico de
-30 a 380 dias antes de T; os intervalos entre visitas; o horizonte de 180 dias; a agenda, com 4
-profissionais das 11h às 20h UTC; e a regra de T + 195 dias antes de hoje.
+30 a 380 dias antes de T; os intervalos entre visitas; o horizonte de 180 dias; o horário da
+agenda, das 11h às 20h UTC; e a regra de T + 195 dias antes de hoje.
+
+A agenda tem número de profissionais proporcional ao tamanho, para manter a carga do v1: um
+profissional para cada 155 pacientes, que é a carga da clínica mais cheia do v1, de 620 pacientes
+para 4, e nunca menos que 4. Com 4 profissionais em toda clínica, como no v1, a agenda das clínicas
+grandes saturava, e visitas eram adiadas ou descartadas. Com a proporção, nas massas medidas (pior
+carga 155 por profissional, a do v1), nenhuma visita foi adiada nem descartada por falta de
+horário, como no v1. O último procedimento de cada paciente é contado
+pelo horário do atendimento, como no item 1 do 0021, e não pela ordem em que o gerador monta as
+visitas.
 
 Uma diferença é de forma, e não de faixa. No v1, a paciente sem data de nascimento recebe um perfil
 por cara ou coroa, o que só cabe com dois perfis. No v2, toda paciente tem uma idade, que decide o
@@ -202,7 +217,10 @@ O que sai do gerador:
   por procedimento ou por faixa;
 - **oráculo**, num arquivo separado, pelo item 3.
 
-Os parâmetros sorteados não são impressos nem gravados em lugar nenhum. As clínicas do v2 levam a
+Os parâmetros sorteados não são impressos nem gravados em lugar nenhum, fora do que a própria
+massa carrega: o tamanho da clínica aparece como o número de pacientes no resumo, e também no
+número de profissionais, que sai dele; o catálogo aparece nos procedimentos que o SQL insere. As
+clínicas do v2 levam a
 marcação sintética do v1, e os identificadores e documentos delas não colidem com os do v1 para a
 mesma semente.
 
@@ -393,7 +411,13 @@ trabalho pode terminar sem versão aceita.
 - **A simulação é aproximada.** Ela não gera a massa: a distribuição do último X foi tirada da
   cadeia de visitas em quatro passos a partir da popularidade, e a popularidade foi tirada da
   frequência esperada de procedimentos da faixa, e não da contagem de pacientes da massa. A
-  calibração com o v1 bateu, mas os números dela são estimativa, e não estão neste repositório.
+  calibração com o v1 bateu, mas os números dela são estimativa. Os números deste ADR saíram das
+  simulações originais, feitas fora do repositório antes do gerador v2 existir.
+  `scripts/dev/criteria_viability.py` é uma reimplementação delas, com as mesmas distribuições,
+  que sorteia as clínicas pela função do gerador v2, `scripts/dev/holdout_mass_v2.py`. Ela refaz a
+  tabela de tamanho por número de clínicas do item 2 e as chances do oráculo (i) da tabela do
+  Contexto dentro do erro de simulação, e não byte a byte: a ordem dos sorteios mudou. O comando
+  está no README.
 - A massa continua sintética. Os valores do padrão são sorteados, mas a **forma** dele foi escolhida
   aqui: sucessor que depende do último procedimento e de um perfil etário, com a popularidade por
   baixo. Um modelo construído sobre "último procedimento e idade" tem a forma que o gerador produz,
