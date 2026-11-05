@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Microsserviço de análise preditiva da LuxClin (FastAPI)"
 authors = [{ name = "LuxClin Platform Team" }]
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "Proprietary" }
 requires-python = ">=3.11,<4.0"
 dependencies = [
     "fastapi (>=0.115.0,<0.116.0)",
