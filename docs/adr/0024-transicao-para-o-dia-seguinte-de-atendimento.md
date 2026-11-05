@@ -361,8 +361,7 @@ seção por emenda.
   sobre a mesma massa, um depois do outro, pela ordem do item 7.
 - **Massa:** gerada por `scripts/dev/holdout_mass_v2.py` com a semente 201 e T = 2026-04-18. O SQL
   gerado tem sha256 `57474ecbac9beee77a6ca49c2188a92c2cf036ca5bd0d1593ac2c4ee068ff896`. Foi
-  aplicada uma vez no Postgres local do backend, e as unidades por clínica dos dois builds batem
-  com as do resumo do gerador.
+  aplicada uma vez no Postgres local do backend.
 - **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
 - **Identidade:** `model_version` `age-band-sequence-0.2.0` com `feature_version` `v2`, e
   `age-band-sequence-0.3.0` com `feature_version` `v3`; nas duas, `baseline_model_version`
@@ -370,9 +369,8 @@ seção por emenda.
 - **Volume:** 8 clínicas, as 8 avaliáveis, com 14928 pacientes, 1789 sem data de nascimento, 93241
   atendimentos e 8239 unidades no denominador, pelo resumo do gerador.
 - **Unidades:** as unidades do resumo do gerador e dos relatórios dos dois builds bateram em todas
-  as 8 clínicas, e nenhuma unidade foi excluída por não ter último
-  procedimento, nas duas versões. O passo 4 foi cumprido sem parada, e os relatórios foram abertos
-  depois dele.
+  as 8 clínicas, e nenhuma unidade foi excluída por não ter último procedimento, nas duas
+  versões. O passo 4 foi cumprido sem parada, e os relatórios foram abertos depois dele.
 
 As clínicas aparecem nas tabelas pelos oito primeiros caracteres do `tenant_id`, na ordem do resumo
 do gerador: `a1a1cfdb-51e6-5be7-aa84-c4dc48aa7889`, `0c46555e-9088-5ab6-a5ee-d4eb956ae702`,
