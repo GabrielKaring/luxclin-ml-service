@@ -1,21 +1,15 @@
-MIT License
+Licença proprietária
 
-Copyright (c) 2026 LuxClin
+Copyright (c) 2026 Gabriel Karing. Todos os direitos reservados.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Este repositório e todo o seu conteúdo, incluindo código-fonte, documentação, configurações, imagens e demais arquivos, são de propriedade exclusiva do autor. Ficam de fora as dependências de terceiros, que seguem as próprias licenças, listadas em LICENCAS-TERCEIROS.md.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+O acesso a este repositório é concedido somente para leitura e avaliação, inclusive a avaliação acadêmica do projeto Luxclin na Disciplina de Portfólio da Católica SC. Nenhuma outra permissão é concedida.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Sem autorização prévia e por escrito do autor, é proibido copiar, modificar, distribuir, sublicenciar, publicar, vender ou usar este conteúdo, no todo ou em parte, em outro projeto, produto ou serviço, com ou sem fins comerciais.
+
+A disponibilização pública do código não constitui licença de uso nem renúncia a qualquer direito do autor.
+
+O CONTEÚDO É FORNECIDO "NO ESTADO EM QUE SE ENCONTRA", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU IMPLÍCITA. EM NENHUMA HIPÓTESE O AUTOR RESPONDE POR DANO DECORRENTE DO ACESSO A ESTE CONTEÚDO OU DO SEU USO.
+
+Pedidos de autorização: https://github.com/GabrielKaring
