@@ -1,5 +1,6 @@
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
@@ -46,6 +47,9 @@ class Settings(BaseSettings):
     # sem `min_age` sai da lista, pela regra 3 do ADR 0017.
     propensity_clinical_filter_enabled: bool = False
     next_procedure_min_support: int = Field(default=20, gt=0)
+    # A regra v0.3 até a medição aprovar o modelo treinado (ADR 0025, item 7).
+    next_procedure_served_model: Literal["rule", "trained"] = "rule"
+    next_procedure_model_dir: Path = Path("artifacts/next-procedure")
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

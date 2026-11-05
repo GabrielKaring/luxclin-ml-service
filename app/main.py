@@ -11,11 +11,16 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.security import log_service_token_status
 from app.gateways.feature_store import log_feature_store_token_status
+from app.services.next_procedure_models import load_next_procedure_models
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Mantém um cliente HTTP só para o processo inteiro."""
+    """Carrega os modelos servidos e mantém um cliente HTTP só para o processo inteiro.
+
+    Artefato inconsistente interrompe a subida antes de o serviço aceitar requisição.
+    """
+    app.state.next_procedure_models = load_next_procedure_models(get_settings())
     async with httpx.AsyncClient() as client:
         app.state.http_client = client
         yield
