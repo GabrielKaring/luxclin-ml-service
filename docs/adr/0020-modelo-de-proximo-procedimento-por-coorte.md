@@ -2,6 +2,21 @@
 
 - **Status:** Aceito, emendado em 2026-11-04 (ver item 7, "Resultado medido sobre seed sintético")
 - **Data:** 2026-09-23
+- **Atualizado por:**
+  - o ADR [0021](0021-contrato-das-unidades-de-avaliacao.md), no item 7, que deixou em aberto de onde a
+    unidade de avaliação vem e como o gate é calculado;
+  - o ADR [0022](0022-lista-da-faixa-completada-pela-coorte-geral.md), nos itens 1 e 5, cuja rota do
+    paciente passa a montar a lista com duas coortes; no item 4, cuja frase do geral passa a valer por
+    sugestão; no item 6, cuja conferência de identidade passa a valer também para o agregado do geral;
+    e no `model_version` das duas rotas;
+  - o ADR [0023](0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md), no item 7, para as
+    versões medidas em massa sintética pelo protocolo dele: o corte de aceite deixa de ser o gate de
+    razão e passa a ser o critério de captura, e o gate continua calculado e reportado. A medição
+    sobre dado real continua com o corte do item 7;
+  - o ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md), na definição das contagens
+    do Contexto, usada nos itens 1 e 2; no item 1, cuja base do `lift` muda; no item 4, cuja frase
+    da evidência muda; no item 6, que ganha a recusa pela `feature_version`; e no `model_version`,
+    que muda no item 3 do 0022.
 
 ## Contexto
 
@@ -38,8 +53,10 @@ resultado. Este ADR é esse registro, e também fixa as regras de cálculo que a
 
 ### 1. A regra
 
-O `model_version` servido é `age-band-sequence-0.1.0`. Para um procedimento X e uma coorte, cada Y
-vira uma regra X→Y com:
+O `model_version` que este ADR decidiu é `age-band-sequence-0.1.0`. O servido em 2026-11-05 é o
+`age-band-sequence-0.3.0`, pelo ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md),
+depois do `age-band-sequence-0.2.0` do ADR [0022](0022-lista-da-faixa-completada-pela-coorte-geral.md).
+Para um procedimento X e uma coorte, cada Y vira uma regra X→Y com:
 
 - **`confidence`** = `patients_count ÷ cohort_size`: das pacientes que fizeram X, a fração que fez Y
   depois, dentro do horizonte;
