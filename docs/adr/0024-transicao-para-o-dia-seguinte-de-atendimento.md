@@ -1,6 +1,6 @@
 # ADR 0024 — Próximo procedimento v0.3: a transição para o dia seguinte de atendimento
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-05 (ver item 9, "Resultado medido da tentativa 1")
 - **Data:** 2026-11-04
 - **Atualiza:** a definição das contagens de `procedure-sequences` descrita no Contexto do ADR
   [0020](0020-modelo-de-proximo-procedimento-por-coorte.md) e usada nos itens 1 e 2 dele, que passa
@@ -346,6 +346,129 @@ Escrita antes do código e antes de a massa 201 existir:
   uma clínica real se comporta assim;
 - **a tentativa pode reprovar**, e o resultado entra como sair, pelo item 5 do 0023. Nada deste
   desenho é ajustado depois de olhar a massa 201.
+
+### 9. Resultado medido da tentativa 1
+
+**Registro de M e B, antes do desfecho.** A v0.3 foi medida uma vez na massa da semente 201, pelo
+item 7. Esta seção traz a medição e o "não perder". O resto do registro do item 5 do 0023, por
+clínica O, P, a elegibilidade, a captura, M ÷ O e o oráculo (ii), e o p10 da captura e o desfecho
+do item 1 do 0023, é calculado depois, com o oráculo, pelo passo 6 do item 7, e registrado nesta
+seção por emenda.
+
+- **Medição:** em 2026-11-05, entre 09:39 e 09:44, pelo comando de `app/evaluation/`. A v0.2 no
+  commit `c7bb317` deste serviço, sobre o build `v2` do backend no commit `76ccaa1`; a v0.3 no
+  commit `22e83c3`, sobre o build `v3` do backend no commit `95fd759`. Os dois builds são em T,
+  sobre a mesma massa, um depois do outro, pela ordem do item 7.
+- **Massa:** gerada por `scripts/dev/holdout_mass_v2.py` com a semente 201 e T = 2026-04-18. O SQL
+  gerado tem sha256 `57474ecbac9beee77a6ca49c2188a92c2cf036ca5bd0d1593ac2c4ee068ff896`. Foi
+  aplicada uma vez no Postgres local do backend, e as unidades por clínica dos dois builds batem
+  com as do resumo do gerador.
+- **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
+- **Identidade:** `model_version` `age-band-sequence-0.2.0` com `feature_version` `v2`, e
+  `age-band-sequence-0.3.0` com `feature_version` `v3`; nas duas, `baseline_model_version`
+  `age-band-popularity-0.1.0` e `feature_date` 2026-04-18.
+- **Volume:** 8 clínicas, as 8 avaliáveis, com 14928 pacientes, 1789 sem data de nascimento, 93241
+  atendimentos e 8239 unidades no denominador, pelo resumo do gerador.
+- **Unidades:** as unidades do resumo do gerador e dos relatórios dos dois builds bateram em todas
+  as 8 clínicas, e nenhuma unidade foi excluída por não ter último
+  procedimento, nas duas versões. O passo 4 foi cumprido sem parada, e os relatórios foram abertos
+  depois dele.
+
+As clínicas aparecem nas tabelas pelos oito primeiros caracteres do `tenant_id`, na ordem do resumo
+do gerador: `a1a1cfdb-51e6-5be7-aa84-c4dc48aa7889`, `0c46555e-9088-5ab6-a5ee-d4eb956ae702`,
+`e034b41a-b76a-53d1-8fa5-8e9eb0247461`, `3171c3d7-de7a-5917-82eb-8547e53ea911`,
+`49c8c0c2-af4e-544b-8f47-2eb23b4fe0df`, `b817b6ac-a387-505c-8241-384bb2e67308`,
+`02705da8-79c5-5649-99e2-fc4558b1c0c2` e `8c888725-a347-555a-94e7-1f9c839670b0`.
+
+O volume, por clínica:
+
+| Clínica | Pacientes | Sem nascimento | Atendimentos | Unidades em T |
+|---|---|---|---|---|
+| `a1a1cfdb` | 1729 | 204 | 10853 | 955 |
+| `0c46555e` | 1459 | 180 | 9289 | 808 |
+| `e034b41a` | 2313 | 268 | 14488 | 1287 |
+| `3171c3d7` | 2170 | 265 | 13541 | 1155 |
+| `49c8c0c2` | 1790 | 199 | 11010 | 1012 |
+| `b817b6ac` | 1599 | 193 | 10034 | 892 |
+| `02705da8` | 1203 | 153 | 7562 | 668 |
+| `8c888725` | 2665 | 327 | 16464 | 1462 |
+
+A medição, por clínica. M e B levam os acertos sobre as unidades entre parênteses. Cada versão traz
+o B do próprio build.
+
+| Clínica | Versão | M | B | M ÷ B | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|
+| `a1a1cfdb` | v0.2 | 0,7361 (703/955) | 0,7152 (683/955) | 1,0293 | 351 / 110 |
+| `a1a1cfdb` | v0.3 | 0,7414 (708/955) | 0,7152 (683/955) | 1,0366 | 313 / 110 |
+| `0c46555e` | v0.2 | 0,5594 (452/808) | 0,5012 (405/808) | 1,1160 | 624 / 101 |
+| `0c46555e` | v0.3 | 0,5495 (444/808) | 0,5012 (405/808) | 1,0963 | 618 / 101 |
+| `e034b41a` | v0.2 | 0,4747 (611/1287) | 0,3745 (482/1287) | 1,2676 | 786 / 147 |
+| `e034b41a` | v0.3 | 0,5066 (652/1287) | 0,3745 (482/1287) | 1,3527 | 740 / 147 |
+| `3171c3d7` | v0.2 | 0,5307 (613/1155) | 0,5013 (579/1155) | 1,0587 | 736 / 139 |
+| `3171c3d7` | v0.3 | 0,5264 (608/1155) | 0,5013 (579/1155) | 1,0501 | 693 / 139 |
+| `49c8c0c2` | v0.2 | 0,6947 (703/1012) | 0,6966 (705/1012) | 0,9972 | 511 / 113 |
+| `49c8c0c2` | v0.3 | 0,7204 (729/1012) | 0,6966 (705/1012) | 1,0340 | 511 / 113 |
+| `b817b6ac` | v0.2 | 0,7478 (667/892) | 0,7265 (648/892) | 1,0293 | 455 / 119 |
+| `b817b6ac` | v0.3 | 0,7646 (682/892) | 0,7265 (648/892) | 1,0525 | 356 / 119 |
+| `02705da8` | v0.2 | 0,7889 (527/668) | 0,7874 (526/668) | 1,0019 | 354 / 82 |
+| `02705da8` | v0.3 | 0,8159 (545/668) | 0,7874 (526/668) | 1,0361 | 277 / 82 |
+| `8c888725` | v0.2 | 0,8263 (1208/1462) | 0,8228 (1203/1462) | 1,0042 | 453 / 180 |
+| `8c888725` | v0.3 | 0,8317 (1216/1462) | 0,8228 (1203/1462) | 1,0108 | 486 / 180 |
+
+**B dos dois builds.** O B do build `v2` e o do build `v3` são iguais em todas as 8 clínicas, nos
+acertos e no `low_confidence` do baseline, como o item 7 prevê. Não há diferença a registrar como
+limitação. O critério usa o B do build `v3`.
+
+Pelo item 1 do 0023, com oito clínicas avaliáveis, o p10 de cada medida é o menor valor dela.
+
+| Medida | v0.3, semente 201 |
+|---|---|
+| (b) M ÷ B no p10, corte `≥ 0.97`, M e B do build `v3` | 1,0108 (`8c888725`), passa |
+| Clínicas avaliáveis abaixo do baseline | nenhuma |
+| (a) Captura no p10, corte `≥ 0.50` | pendente: calculada depois, com o oráculo |
+| **Desfecho pelo item 1 do 0023** | **pendente: calculado depois, com o oráculo** |
+| Reportado: M ÷ B no p10 contra 1,3 | 1,0108, abaixo |
+| Reportado: hit@3 no p10 contra 0,70 | 0,5066 (`e034b41a`), abaixo |
+
+Os dois reportados não decidem nada, pelo item 1 do 0023. O comando de avaliação imprime o gate do
+item 7 do 0020 sobre as 8 clínicas: reprovado, com p10 em 1,0108 na v0.3, e em 0,9972 na v0.2, que
+tem `49c8c0c2` abaixo do baseline. A v0.2 entra só como comparação, e não é julgada aqui.
+
+#### Limitação: o oráculo aberto antes do commit deste registro
+
+O passo 6 do item 7 manda abrir o arquivo do oráculo só depois de o registro estar gravado, e o
+commit desta seção seria a prova, pelo git, dessa ordem. Em 2026-11-05, por volta das 09:55, o
+arquivo do oráculo da massa 201 foi aberto antes desse commit, pelo relato de quem conduziu a
+medição, numa leitura de status. Nesse momento, M e B já estavam gravados nos dois relatórios, às
+09:41 e às 09:44, e, pelo mesmo relato, a captura e o desfecho ainda não tinham sido calculados.
+
+A tentativa 1 é mantida. Trocar para a semente 202 depois de ver M e B é o que o item 5 do 0023
+proíbe: nada é ajustado depois de olhar, nem as sementes. O código medido, nos commits `c7bb317`
+e `22e83c3` deste serviço e `76ccaa1` e `95fd759` do backend, o gerador da massa, no commit
+`de53d80` deste serviço, de que O e P saem de forma determinística pela semente, e o critério do
+0023 já estavam no git antes da medição.
+
+As duas conferências abaixo não provam a ordem. Elas mostram que M, B e o oráculo são saídas
+determinísticas do código e da semente versionados, e que por isso ver o oráculo não pode ter
+alterado M e B. As duas foram aprovadas:
+
+- **Integridade do oráculo.** A massa 201 foi gerada de novo, sem ser aplicada no banco. O SQL saiu
+  com o mesmo sha256, `57474ecbac9beee77a6ca49c2188a92c2cf036ca5bd0d1593ac2c4ee068ff896`, e o
+  arquivo do oráculo e o resumo saíram idênticos aos da medição, por `cmp`.
+- **Reprodutibilidade de M e B.** Build `v2`, v0.2, build `v3` e v0.3 foram refeitos em
+  2026-11-05, entre 10:02 e 10:06, e os dois relatórios saíram idênticos byte a byte aos da
+  medição.
+
+Os arquivos da medição e dessas conferências ficam fora do git, como evidência local. O que o git
+guarda são os sha256:
+
+| Arquivo | sha256 |
+|---|---|
+| Oráculo da massa 201 | `237c2eb4f9891e2c39091cf128e3dfd9e19640f9a329f21518edb5f08aefd3d3` |
+| Relatório da v0.2 | `0d0be61d4597a9fc2a3981efd6553840a4fc81ead481a996e60b278e76db0de2` |
+| Relatório da v0.3 | `40b3ac39f1d3f6493ede3641752bb4aadc301fccf551ad722971cc39b9f976dc` |
+
+Depois da medição, o banco de desenvolvimento do backend ficou com o build `v3` em T.
 
 ## Alternativas consideradas
 
