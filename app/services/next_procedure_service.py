@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from typing import Protocol
 
 from app.core.config import Settings
-from app.models.features import FeatureSnapshot
+from app.models.features import FeatureSnapshot, FeatureValues
 from app.models.next_procedure import (
     LastProcedure,
     NextProcedureRule,
@@ -42,6 +42,8 @@ SEQUENCES_FEATURE_VERSION = "v3"
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
+_PROCEDURE_KEY = re.compile(rf"procedure_({_UUID})_(?:days_since_last|count_lifetime)")
+_DAYS_SINCE_LAST_KEY_OF = "procedure_{}_days_since_last"
 _COUNT_KEY = "procedure_{}_count_lifetime"
 _MAX_PLAUSIBLE_DAYS_SINCE = MAX_PLAUSIBLE_AGE * 366
 _FULL_LIST_LENGTH = 3
@@ -69,7 +71,7 @@ class PatientNextProcedureSource(NextProcedureSource, FeatureSource, Protocol):
 
 
 @dataclass(frozen=True)
-class _History:
+class ProcedureHistory:
     procedure_id: str
     raw_days_since: float
     count: float
@@ -96,7 +98,7 @@ async def get_patient_next_procedure(
     age = age_of(snapshot)
     below_minimum_age = is_below_minimum_age(age, settings.propensity_min_age)
     band = band_containing(age, settings.age_bands)
-    last = _last_procedure_of(snapshot)
+    last = last_procedure_of(snapshot.values)
     aggregate: ProcedureSequenceSnapshot | None = None
     served_band: str | None = None
     if last is not None and not below_minimum_age:
@@ -155,7 +157,7 @@ async def _general_completion(
     tenant_id: str,
     band_aggregate: ProcedureSequenceSnapshot,
     served: list[NextProcedureSuggestion],
-    last: _History,
+    last: ProcedureHistory,
     band: AgeBand | None,
     feature_date: date | None,
 ) -> list[NextProcedureSuggestion]:
@@ -197,7 +199,7 @@ def _suggestions_from(
     aggregate: ProcedureSequenceSnapshot,
     settings: Settings,
     *,
-    last: _History,
+    last: ProcedureHistory,
     band: AgeBand | None,
     served_band: str | None,
 ) -> list[NextProcedureSuggestion]:
@@ -229,7 +231,7 @@ def _suggestions_from(
     ]
 
 
-def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
+def last_procedure_of(values: FeatureValues) -> ProcedureHistory | None:
     """O procedimento feito há menos dias; no empate, o mais repetido, e depois o menor id.
 
     Só conta chave cujo trecho do meio é UUID: uma feature de nome fixo que começasse com
@@ -238,22 +240,21 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
     fica de fora, com aviso, em vez de virar número ou de estourar a conta das datas. O aviso conta
     os descartes e não nomeia a chave: ela carrega o procedimento, e só existe para quem o fez.
     """
-    history: list[_History] = []
+    history: list[ProcedureHistory] = []
     discarded = 0
-    for key, value in snapshot.values.items():
+    for key, value in values.items():
         match = _DAYS_SINCE_LAST_KEY.fullmatch(key)
         if match is None or value is None:
             continue
-        if not math.isfinite(value) or not 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE:
+        if not is_plausible_days_since(value):
             discarded += 1
             continue
         procedure_id = match[1]
-        count = snapshot.values.get(_COUNT_KEY.format(procedure_id))
         history.append(
-            _History(
+            ProcedureHistory(
                 procedure_id=procedure_id,
                 raw_days_since=value,
-                count=count if count is not None and math.isfinite(count) else 0.0,
+                count=count_of(values, procedure_id),
             )
         )
     if discarded:
@@ -267,6 +268,28 @@ def _last_procedure_of(snapshot: FeatureSnapshot) -> _History | None:
         key=lambda item: (item.raw_days_since, -item.count, item.procedure_id),
         default=None,
     )
+
+
+def procedure_ids_in(values: FeatureValues) -> set[str]:
+    """Os procedimentos que têm chave de histórico no snapshot, com valor ou sem."""
+    return {match[1] for key in values if (match := _PROCEDURE_KEY.fullmatch(key)) is not None}
+
+
+def days_since_of(values: FeatureValues, procedure_id: str) -> float | None:
+    """Os dias desde a última vez do procedimento; nunca feito ou corrompido é ausente."""
+    value = values.get(_DAYS_SINCE_LAST_KEY_OF.format(procedure_id))
+    return value if value is not None and is_plausible_days_since(value) else None
+
+
+def count_of(values: FeatureValues, procedure_id: str) -> float:
+    """Quantas vezes a paciente fez o procedimento; ausente ou não finito conta como nenhuma."""
+    count = values.get(_COUNT_KEY.format(procedure_id))
+    return count if count is not None and math.isfinite(count) else 0.0
+
+
+def is_plausible_days_since(value: float) -> bool:
+    """Finito, não negativo e dentro de uma vida inteira."""
+    return math.isfinite(value) and 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE
 
 
 def _suggestion_for(

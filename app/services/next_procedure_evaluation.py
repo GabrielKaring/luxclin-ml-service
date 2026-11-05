@@ -131,7 +131,7 @@ async def evaluate_clinic(
 ) -> ClinicEvaluation:
     """Mede o hit@3 do modelo e do baseline nas unidades da clínica em T, como são servidos."""
     units = await source.fetch_evaluation_units(tenant_id=tenant_id, feature_date=feature_date)
-    _require_matching_units(units, tenant_id=tenant_id, feature_date=feature_date)
+    require_matching_units(units, tenant_id=tenant_id, feature_date=feature_date)
     tally = _Tally()
     aggregates = _MemoizedAggregates(source)
     for unit in units.units:
@@ -264,7 +264,7 @@ def _nearest_rank(count: int, percentile: int) -> int:
     return -(-count * percentile // 100)
 
 
-def _require_matching_units(
+def require_matching_units(
     units: EvaluationUnitsSnapshot, *, tenant_id: str, feature_date: date
 ) -> None:
     """Confere que as unidades são da clínica e do corte pedidos, sem escrever o valor recebido."""
