@@ -3,18 +3,16 @@ import asyncio
 import contextlib
 import logging
 import math
-import re
 import sys
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TextIO
 
-import httpx
-
+from app.core.cli_args import iso_date, non_negative_int
 from app.core.config import Settings, get_settings
-from app.core.logging import JsonLogFormatter
+from app.core.logging import logging_to
 from app.evaluation.rate_limit import (
     DEFAULT_MAX_RATE_LIMIT_RETRIES,
     DEFAULT_RETRY_AFTER_SECONDS,
@@ -23,12 +21,13 @@ from app.evaluation.rate_limit import (
     RateLimitRetryingSource,
     RetryAfterAboveCeilingError,
     Sleep,
+    rate_limit_failure_reason,
 )
 from app.gateways.feature_store import (
     EvaluationRequestRejectedError,
     FeatureDateNotMaterializedError,
     FeatureStoreError,
-    HttpFeatureStoreGateway,
+    http_feature_store,
     log_feature_store_token_status,
 )
 from app.models.evaluation import ClinicEvaluation, GateResult
@@ -52,8 +51,6 @@ EXIT_ABORTED = 1
 EXIT_USAGE = 2
 
 SourceFactory = Callable[[Settings], AbstractAsyncContextManager[EvaluationSource]]
-
-_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 _ABORTING_ERRORS: tuple[type[Exception], ...] = (
     EvaluationIdentityMismatchError,
@@ -99,7 +96,7 @@ def parse_args(argv: Sequence[str]) -> EvaluationArgs:
     parser.add_argument(
         "--feature-date",
         required=True,
-        type=_iso_date,
+        type=iso_date,
         metavar="AAAA-MM-DD",
         help="data de corte T, no formato AAAA-MM-DD",
     )
@@ -122,7 +119,7 @@ def parse_args(argv: Sequence[str]) -> EvaluationArgs:
     )
     parser.add_argument(
         "--rate-limit-retries",
-        type=_non_negative_int,
+        type=non_negative_int,
         default=DEFAULT_MAX_RATE_LIMIT_RETRIES,
         metavar="N",
         help=(
@@ -140,13 +137,6 @@ def parse_args(argv: Sequence[str]) -> EvaluationArgs:
         verbose=namespace.verbose,
         rate_limit_retries=namespace.rate_limit_retries,
     )
-
-
-@contextlib.asynccontextmanager
-async def http_source(settings: Settings) -> AsyncIterator[EvaluationSource]:
-    """Abre um cliente HTTP para a execução inteira e entrega o gateway da feature store."""
-    async with httpx.AsyncClient() as client:
-        yield HttpFeatureStoreGateway(settings, client)
 
 
 async def evaluate_clinics(
@@ -169,13 +159,12 @@ async def evaluate_clinics(
             ) from None
         except RateLimitRetriesExhaustedError as exc:
             raise EvaluationAbortedError(
-                f"A avaliação parou na clínica {tenant_id}: {_exhausted_reason(exc.max_retries)} "
+                f"A avaliação parou na clínica {tenant_id}: {rate_limit_failure_reason(exc)} "
                 "Não é indisponibilidade: rode de novo mais tarde ou aumente --rate-limit-retries."
             ) from None
         except RetryAfterAboveCeilingError as exc:
             raise EvaluationAbortedError(
-                f"A avaliação parou na clínica {tenant_id}: a feature store respondeu com o limite "
-                f"de taxa (429) e pediu para esperar mais que o teto de {exc.ceiling_seconds} s. "
+                f"A avaliação parou na clínica {tenant_id}: {rate_limit_failure_reason(exc)} "
                 "Não é indisponibilidade: rode de novo mais tarde."
             ) from None
         except _ABORTING_ERRORS as exc:
@@ -185,24 +174,11 @@ async def evaluate_clinics(
     return clinics
 
 
-def _exhausted_reason(max_retries: int) -> str:
-    if max_retries == 0:
-        return (
-            "a feature store respondeu com o limite de taxa (429), e as novas tentativas estão "
-            "desligadas por --rate-limit-retries 0."
-        )
-    retries = "1 nova tentativa" if max_retries == 1 else f"{max_retries} novas tentativas"
-    return (
-        "a feature store seguiu respondendo com o limite de taxa (429) depois de "
-        f"{retries} da mesma chamada."
-    )
-
-
 def run(
     argv: Sequence[str],
     *,
     settings: Settings | None = None,
-    source_factory: SourceFactory = http_source,
+    source_factory: SourceFactory = http_feature_store,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     sleep: Sleep = asyncio.sleep,
@@ -215,7 +191,7 @@ def run(
             args = parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
-    with _logging_to(err, logging.INFO if args.verbose else logging.WARNING):
+    with logging_to(err, logging.INFO if args.verbose else logging.WARNING):
         resolved = settings if settings is not None else get_settings()
         log_feature_store_token_status(resolved)
         try:
@@ -297,40 +273,9 @@ def _tenants(tenant_ids: list[str]) -> str:
     return ", ".join(tenant_ids) if tenant_ids else "nenhuma"
 
 
-def _non_negative_int(raw: str) -> int:
-    if not raw.isascii() or not raw.isdigit():
-        raise argparse.ArgumentTypeError(f"inteiro não negativo esperado: {raw!r}")
-    return int(raw)
-
-
-def _iso_date(raw: str) -> date:
-    if not _ISO_DATE.fullmatch(raw):
-        raise argparse.ArgumentTypeError(f"data fora do formato AAAA-MM-DD: {raw!r}")
-    try:
-        return date.fromisoformat(raw)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"data inexistente: {raw!r}") from None
-
-
 async def _evaluate(
     source_factory: SourceFactory, settings: Settings, args: EvaluationArgs, sleep: Sleep
 ) -> list[ClinicEvaluation]:
     async with source_factory(settings) as source:
         retrying = RateLimitRetryingSource(source, max_retries=args.rate_limit_retries, sleep=sleep)
         return await evaluate_clinics(retrying, settings, args.tenant_ids, args.feature_date)
-
-
-@contextlib.contextmanager
-def _logging_to(stream: TextIO, level: int) -> Iterator[None]:
-    """Manda os logs para o stream de erro durante a execução e restaura o logger raiz depois."""
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonLogFormatter())
-    root = logging.getLogger()
-    previous_level = root.level
-    root.addHandler(handler)
-    root.setLevel(level)
-    try:
-        yield
-    finally:
-        root.removeHandler(handler)
-        root.setLevel(previous_level)

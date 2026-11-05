@@ -203,7 +203,8 @@ escolhem só o algoritmo.
 As colunas numéricas, as contagens, os `log1p` e os volumes, são padronizadas por média e
 desvio-padrão **ajustados só nas linhas de treino**, pelo item 3 do 0004, e o padronizador vai
 dentro do artefato. As colunas one-hot e os indicadores ficam em 0 e 1. Os pesos 1/k do item 1
-entram como `sample_weight`.
+entram como `sample_weight`, no padronizador e no classificador: cada unidade pesa 1 também na
+média e no desvio-padrão da padronização.
 
 O aviso de não convergência é tratado como **falha de treino da clínica**: ela fica sem artefato,
 como abaixo do piso, e a falha é registrada. Um modelo que não convergiu não é servido.

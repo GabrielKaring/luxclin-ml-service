@@ -1,5 +1,7 @@
+import contextlib
 import logging
 import re
+from collections.abc import AsyncIterator
 from datetime import date
 from typing import TypeVar
 from urllib.parse import quote
@@ -202,8 +204,20 @@ class HttpFeatureStoreGateway:
         return headers
 
 
+def is_safe_identifier(value: str) -> bool:
+    """Diz se o valor pode ir para a URL e para um nome de diretório sem escapar de onde deve."""
+    return _SAFE_IDENTIFIER.fullmatch(value) is not None
+
+
+@contextlib.asynccontextmanager
+async def http_feature_store(settings: Settings) -> AsyncIterator[HttpFeatureStoreGateway]:
+    """Abre um cliente HTTP para a execução inteira de um comando e entrega o gateway."""
+    async with httpx.AsyncClient() as client:
+        yield HttpFeatureStoreGateway(settings, client)
+
+
 def _require_identifier(value: str, field: str) -> None:
-    if not _SAFE_IDENTIFIER.fullmatch(value):
+    if not is_safe_identifier(value):
         raise InvalidIdentifierError(f"Valor inválido para {field}.")
 
 
