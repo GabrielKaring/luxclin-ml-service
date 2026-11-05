@@ -216,9 +216,9 @@ e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faix
 servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
 com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
 procedimento, de outra faixa ou de `feature_version` diferente de `v3`, a da contagem que esta
-versão lê: a materialização ainda em `v2` responde `502` até ser refeita. Na do paciente, a recusa vale ainda para o agregado de outra
-`feature_version` ou de `feature_date` posterior à do snapshot, e vale também para o geral que foi
-pedido para completar a lista da faixa.
+versão lê: a materialização ainda em `v2` responde `502` até ser refeita. Na do paciente, a recusa
+vale ainda para o agregado de outra `feature_version` ou de `feature_date` posterior à do snapshot,
+e vale também para o geral que foi pedido para completar a lista da faixa.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e

@@ -33,25 +33,26 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0021 | [Contrato das unidades de avaliação e procedimento do hit@3](0021-contrato-das-unidades-de-avaliacao.md) | A rota que entrega a paciente em T sem identificá-la, e como o gate do 0020 é calculado |
 | 0022 | [Próximo procedimento v0.2: a lista da faixa completada pela coorte geral](0022-lista-da-faixa-completada-pela-coorte-geral.md) | A origem de cada sugestão, o `low_confidence` com duas coortes e o holdout que mede a v0.2 |
 | 0023 | [Próximo procedimento: critério duplo, massa sorteada e até três tentativas](0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md) | Captura do ganho possível sobre a popularidade e não perder para ela, o gerador v2 com padrão sorteado, o oráculo de cada massa e as sementes fixas |
-| 0024 | [Próximo procedimento v0.3: a transição para o dia seguinte de atendimento](0024-transicao-para-o-dia-seguinte-de-atendimento.md) | A contagem nova de `procedure-sequences`, com a `feature_version` `v3`, e o desenho da primeira tentativa do 0023 |
+| 0024 | [Próximo procedimento v0.3: a transição para o dia seguinte de atendimento](0024-transicao-para-o-dia-seguinte-de-atendimento.md) | A contagem nova de `procedure-sequences`, com a `feature_version` `v3`, e o desenho e o resultado medido da primeira tentativa do 0023 |
 
-Os ADRs 0003 a 0006, o 0013, o 0016 e o 0024 decidem sobre código que **ainda não existe**. Nos
-primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
-já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
-no 0024, a contagem `v3` que o backend vai materializar e a v0.3 que a lê.
-O 0005, o 0017, o 0020, o 0022 e o 0023 estão a cavalo entre as duas listas: os três eixos que o
-0005 exige já saem na propensão servida, e o resto dele espera o treino; o filtro do 0017 existe,
+Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
+treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
+nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005, o
+0017, o 0020, o 0022, o 0023 e o 0024 estão a cavalo entre as duas listas: os três eixos que o 0005
+exige já saem na propensão servida, e o resto dele espera o treino; o filtro do 0017 existe,
 desligado, e ligá-lo espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o
 modelo do 0020 é servido pelas rotas `/api/ml/next-procedure`, e a avaliação hit@3 contra a
 popularidade da faixa, que ele fixou antes das rotas como o 0006 exige, foi medida só sobre dado de
 seed sintético, e sobre dado real ainda não foi; a v0.2 do 0022 já é servida pelas mesmas rotas e
-foi medida na massa sintética de holdout que o script de `scripts/dev/` gera, onde reprovou o
-gate, com o resultado registrado no próprio 0022; sobre dado real, também ainda não foi; o
-gerador da massa v2 e o oráculo do 0023 existem em `scripts/dev/holdout_mass_v2.py`, e a regra de
-aceite dele já foi aplicada à v0.2 nas massas de desenvolvimento, mas as tentativas que o protocolo
-dele mede ainda não foram feitas. Todos valem como contrato para as histórias de ML que vierem, e é
-contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem estiver do outro lado da
-fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
+foi medida na massa sintética de holdout que o script de `scripts/dev/` gera, onde reprovou o gate,
+com o resultado registrado no próprio 0022; sobre dado real, também ainda não foi; o gerador da
+massa v2 e o oráculo do 0023 existem em `scripts/dev/holdout_mass_v2.py`, e a regra de aceite dele
+já foi aplicada à v0.2 nas massas de desenvolvimento; das três tentativas que o protocolo dele mede,
+a primeira, a v0.3, foi medida e reprovada, com o registro no item 9 do 0024, e restam duas; a v0.3
+do 0024 já é servida pelas mesmas rotas, e a contagem `v3` que ela lê vive no backend, sobre cujo
+build `v3`, no commit `95fd759`, ela foi medida. Todos valem como contrato para as histórias de ML
+que vierem, e é contra eles que o review vai cobrar — o 0013 e o 0016 endereçam quem estiver do
+outro lado da fronteira. O 0002 saiu dessa lista: o gateway que ele previa existe em
 `app/gateways/feature_store.py`, consumido pela rota de features. O 0021 também saiu: o consumidor
 da rota de unidades está no mesmo gateway, e a avaliação que roda sobre ela, em
 `app/services/next_procedure_evaluation.py` e no comando de `app/evaluation/`.
