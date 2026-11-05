@@ -168,12 +168,16 @@ vez de imputar número sobre a média da população.
 
 As duas rotas de próximo procedimento servem a regra de associação do
 [ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), na versão do
-[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md),
-`age-band-sequence-0.2.0`, lida da rota `procedure-sequences` da feature store. Para um
-procedimento X, cada procedimento Y que as pacientes da coorte fizeram depois vira uma sugestão com
-`confidence` (das que fizeram X, a fração que fez Y dentro do horizonte), `lift` (quanto ter feito
-X aumenta a chance de fazer Y, comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
-sai por `confidence` decrescente, com desempate pelo `procedure_id`.
+[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md), com a contagem do
+[ADR 0024](docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md),
+`age-band-sequence-0.3.0`, lida da rota `procedure-sequences` da feature store. A contagem anda por
+transições: um dia de atendimento da paciente e o dia de atendimento seguinte dela, até 180 dias
+depois. Para um procedimento X, cada procedimento Y que as pacientes da coorte fizeram no
+atendimento seguinte a um dia com X vira uma sugestão com `confidence` (das que fizeram X e
+voltaram, a fração que fez Y no atendimento seguinte), `lift` (quanto ter feito X aumenta a chance
+de fazer Y no atendimento seguinte, comparado com o atendimento seguinte a um dia qualquer da
+coorte) e os percentis p25, mediana e p75 dos dias entre o dia com X e o dia com Y. A lista sai por
+`confidence` decrescente, com desempate pelo `procedure_id`.
 
 A coorte é a da faixa quando ela tem pelo menos `ML_NEXT_PROCEDURE_MIN_SUPPORT` pacientes; abaixo
 disso, ou sem linha na fonte, a resposta recai no geral da clínica com `low_confidence` verdadeiro e
@@ -211,7 +215,8 @@ A rota por faixa descreve a coorte e não filtra por restrição clínica. `proc
 e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faixa não pode ser
 servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
 com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
-procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agregado de outra
+procedimento, de outra faixa ou de `feature_version` diferente de `v3`, a da contagem que esta
+versão lê: a materialização ainda em `v2` responde `502` até ser refeita. Na do paciente, a recusa vale ainda para o agregado de outra
 `feature_version` ou de `feature_date` posterior à do snapshot, e vale também para o geral que foi
 pedido para completar a lista da faixa.
 
@@ -221,11 +226,13 @@ janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`,
 
 ## Avaliação offline do próximo procedimento
 
-O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.2.0` e do baseline
+O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.3.0` e do baseline
 `age-band-popularity-0.1.0` em cada clínica pedida, e aplica o gate do p10 da razão do
 [ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O procedimento, o contrato da
 rota de unidades e as limitações estão no
-[ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md). O código está em `app/evaluation/`.
+[ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md), e as da contagem da v0.3 no
+[ADR 0024](docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md). O código está em
+`app/evaluation/`.
 
 **Pré-requisitos.**
 
@@ -289,7 +296,7 @@ unidade. Nada é gravado em arquivo. O relatório traz:
   - os eixos de identidade: os dois `model_version`, a `feature_version` e a `feature_date`;
 - **o gate:** `aprovado`, `reprovado` ou `nao_avaliado`, com o número de clínicas avaliáveis, o p10 e
   as clínicas abaixo do corte e abaixo do baseline;
-- **as limitações** do ADR 0021, numa linha.
+- **as limitações** dos ADRs 0021 e 0024, numa linha.
 
 Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de feature
 de idade ausente, que sai uma vez por lado: dois por unidade avaliada sem idade e um por unidade

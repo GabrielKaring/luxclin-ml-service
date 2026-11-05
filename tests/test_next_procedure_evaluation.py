@@ -31,7 +31,7 @@ from app.services.next_procedure_evaluation import (
 )
 
 T = date(2026, 4, 18)
-FEATURE_VERSION = "v2"
+FEATURE_VERSION = "v3"
 FAIXA = "25-34"
 CLINICA_A = "clinica-a"
 CLINICA_B = "clinica-b"

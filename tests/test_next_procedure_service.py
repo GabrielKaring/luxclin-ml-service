@@ -32,7 +32,7 @@ CLIENT = "cliente-1"
 PROCEDURE_ID = "proc-1"
 AGE_BAND = "25-34"
 FEATURE_DATE = date(2026, 9, 1)
-FEATURE_VERSION = "v1"
+FEATURE_VERSION = "v3"
 PROC_A = "11111111-1111-1111-1111-111111111111"
 PROC_B = "22222222-2222-2222-2222-222222222222"
 
@@ -280,29 +280,29 @@ def test_log_da_identidade_registra_os_tres_eixos_sem_identificador_de_paciente(
     assert TENANT not in mensagem
 
 
-def test_evidence_traz_share_percent_com_uma_casa_e_resumo_com_faixa_dias_e_procedimentos() -> None:
+@pytest.mark.parametrize(
+    ("faixa", "coorte"),
+    [(AGE_BAND, "de 25-34 anos"), (None, "atendidas")],
+    ids=["faixa", "geral"],
+)
+def test_evidence_diz_que_a_coorte_voltou_e_que_y_veio_no_atendimento_seguinte(
+    faixa: str | None, coorte: str
+) -> None:
     aggregate = agregado(
+        age_band=faixa,
         cohort_size=100,
         transitions=[transicao(patients_count=33, days_median=45.0)],
     )
 
-    regras = build_rules(aggregate, age_band=AGE_BAND, min_support=20, min_disclosure_sample=10)
+    regras = build_rules(aggregate, age_band=faixa, min_support=20, min_disclosure_sample=10)
 
     evidence = regras[0].evidence
     assert evidence.share_percent == 33.0
     assert evidence.sample_size == 100
     assert evidence.summary == (
-        "De 100 pacientes de 25-34 anos que fizeram Peeling nesta clínica, "
-        "33.0% fizeram Botox em cerca de 45 dias."
+        f"De 100 pacientes {coorte} que fizeram Peeling nesta clínica e voltaram, "
+        "33.0% fizeram Botox no atendimento seguinte, em cerca de 45 dias."
     )
-
-
-def test_evidence_no_geral_usa_a_frase_atendidas_em_vez_da_faixa() -> None:
-    aggregate = agregado(age_band=None, cohort_size=100)
-
-    regras = build_rules(aggregate, age_band=None, min_support=20, min_disclosure_sample=10)
-
-    assert "pacientes atendidas que fizeram" in regras[0].evidence.summary
 
 
 def test_evidence_na_faixa_aberta_usa_a_frase_de_65_anos_ou_mais() -> None:
@@ -870,15 +870,15 @@ def test_data_do_snapshot_posterior_ao_pedido_e_recusada_na_rota_do_paciente() -
 
 
 @pytest.mark.parametrize(
-    "agregado_divergente",
+    ("agregado_divergente", "versao_do_snapshot"),
     [
-        agregado(age_band=None, feature_version="outra-versao"),
-        agregado(age_band=None, feature_date=FEATURE_DATE + timedelta(days=1)),
+        (agregado(age_band=None), "v4"),
+        (agregado(age_band=None, feature_date=FEATURE_DATE + timedelta(days=1)), FEATURE_VERSION),
     ],
     ids=["feature_version_diferente_da_do_snapshot", "feature_date_posterior_a_do_snapshot"],
 )
 def test_agregado_incompativel_com_o_snapshot_e_recusado(
-    agregado_divergente: ProcedureSequenceSnapshot,
+    agregado_divergente: ProcedureSequenceSnapshot, versao_do_snapshot: str
 ) -> None:
     fonte = FontePacienteFalsa(
         snapshot_paciente(
@@ -886,7 +886,8 @@ def test_agregado_incompativel_com_o_snapshot_e_recusado(
                 f"procedure_{PROC_A}_days_since_last": 5.0,
                 f"procedure_{PROC_A}_count_lifetime": 1.0,
                 "age_band_years": 25.0,
-            }
+            },
+            feature_version=versao_do_snapshot,
         ),
         agregados={None: agregado_divergente.model_copy(update={"procedure_id": PROC_A})},
     )
@@ -1054,7 +1055,7 @@ def test_geral_so_completa_a_faixa_quando_a_diferenca_entre_as_coortes_alcanca_o
         {"tenant_id": "outra-clinica"},
         {"procedure_id": PROC_B},
         {"age_band": "35-44"},
-        {"feature_version": "outra-versao"},
+        {"feature_version": "v2"},
         {"feature_date": FEATURE_DATE + timedelta(days=1)},
     ],
     ids=["tenant_id", "procedure_id", "age_band", "feature_version", "feature_date_posterior"],
@@ -1098,7 +1099,7 @@ def test_guarda_da_diferenca_acionada_nao_registra_client_id_nem_valores_da_paci
     caplog.set_level(logging.DEBUG)
     valores: dict[str, float | None] = {
         f"procedure_{PROC_A}_days_since_last": 7.25,
-        f"procedure_{PROC_A}_count_lifetime": 3.0,
+        f"procedure_{PROC_A}_count_lifetime": 17.0,
         "age_band_years": 27.5,
     }
     fonte = FontePacienteFalsa(

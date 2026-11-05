@@ -67,9 +67,11 @@ _ABORTING_ERRORS: tuple[type[Exception], ...] = (
 
 LIMITATIONS = (
     "status e exclusão dos atendimentos lidos no estado de hoje, não no de T (viés de seleção); "
-    "regra da primeira X da coorte aplicada à última X da unidade; só entra quem voltou no "
-    "horizonte; um feature_version só por resposta, o da última linha escrita em T; corte único, "
-    "sem janela deslizante. Detalhe em docs/adr/0021-contrato-das-unidades-de-avaliacao.md."
+    "a coorte da regra só tem quem voltou até T; o teto de 180 dias da regra conta a partir de X, "
+    "e não de T; só entra quem voltou no horizonte; um feature_version só por resposta, o da "
+    "última linha escrita em T; corte único, sem janela deslizante. Detalhe em "
+    "docs/adr/0021-contrato-das-unidades-de-avaliacao.md e "
+    "docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md."
 )
 
 

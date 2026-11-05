@@ -37,7 +37,8 @@ from app.services.feature_service import (
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "age-band-sequence-0.2.0"
+MODEL_VERSION = "age-band-sequence-0.3.0"
+SEQUENCES_FEATURE_VERSION = "v3"
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
@@ -446,10 +447,12 @@ def _lift(
     *,
     min_disclosure_sample: int,
 ) -> float | None:
-    """Compara com a chance de qualquer paciente da faixa fazer Y, quando essa base se sustenta.
+    """Compara com a chance de ter Y no atendimento seguinte a qualquer dia, se a base se sustenta.
 
-    Com `confidence` e `lift` na mesma resposta, `band_count / band_size` sai por divisão: base
-    abaixo do piso de divulgação deixa o `lift` nulo pelo mesmo motivo que suprime a célula.
+    A base é a pergunta da `confidence` sem a condição de ter feito X: quantas pacientes da coorte,
+    depois de um dia de atendimento qualquer, tiveram Y no dia de atendimento seguinte. Com
+    `confidence` e `lift` na mesma resposta, `band_count / band_size` sai por divisão: base abaixo
+    do piso de divulgação deixa o `lift` nulo pelo mesmo motivo que suprime a célula.
     """
     if transition.band_count == 0 or transition.band_count < min_disclosure_sample:
         return None
@@ -470,8 +473,9 @@ def _evidence_for(
         sample_size=aggregate.cohort_size,
         summary=(
             f"De {aggregate.cohort_size} pacientes {cohort_phrase(age_band)} que fizeram "
-            f"{aggregate.procedure_name} nesta clínica, {share_percent:.1f}% fizeram "
-            f"{transition.procedure_name} em cerca de {round_half_up(transition.days_median)} dias."
+            f"{aggregate.procedure_name} nesta clínica e voltaram, {share_percent:.1f}% fizeram "
+            f"{transition.procedure_name} no atendimento seguinte, em cerca de "
+            f"{round_half_up(transition.days_median)} dias."
         ),
     )
 
@@ -488,13 +492,18 @@ def _require_matching_sequences(
     procedure_id: str,
     age_band: str | None,
 ) -> None:
-    """Confere que as sequências recebidas são da clínica, do procedimento e do recorte pedidos."""
+    """Confere que as sequências são da clínica, do procedimento, do recorte e da contagem pedidos.
+
+    A `feature_version` aceita é a da contagem que esta versão lê (ADR 0024): outra seria servida
+    com a regra de uma contagem e o `model_version` de outra.
+    """
     diverged = [
         field
         for field, requested, received in (
             ("tenant_id", tenant_id, aggregate.tenant_id),
             ("procedure_id", procedure_id, aggregate.procedure_id),
             ("age_band", age_band, aggregate.age_band),
+            ("feature_version", SEQUENCES_FEATURE_VERSION, aggregate.feature_version),
         )
         if requested != received
     ]

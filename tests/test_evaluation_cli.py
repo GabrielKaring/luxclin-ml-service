@@ -170,7 +170,7 @@ def test_relatorio_traz_por_clinica_contagens_taxas_recorte_e_identidade_e_fecha
     for eixo in (
         f"model_version={MODEL_VERSION}",
         "baseline_model_version=age-band-popularity-0.1.0",
-        "feature_version=v2",
+        "feature_version=v3",
         f"feature_date={T_ISO}",
     ):
         assert eixo in identidade
@@ -179,7 +179,12 @@ def test_relatorio_traz_por_clinica_contagens_taxas_recorte_e_identidade_e_fecha
     assert "0.5" in linha_que_comeca_com(relatorio, "p10")
     assert linha_que_comeca_com(relatorio, "abaixo do corte").endswith(f": {CLINICA_A}")
     assert linha_que_comeca_com(relatorio, "abaixo do baseline").endswith(f": {CLINICA_A}")
-    assert relatorio.rstrip("\n").splitlines()[-1].startswith("Limitações:")
+    limitacoes = relatorio.rstrip("\n").splitlines()[-1]
+    assert limitacoes.startswith("Limitações:")
+    assert "primeira X" not in limitacoes
+    assert "voltou até T" in limitacoes
+    assert "a partir de X, e não de T" in limitacoes
+    assert "docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md" in limitacoes
 
 
 @pytest.mark.parametrize(

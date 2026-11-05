@@ -60,6 +60,7 @@ def agregado_valido(
     feature_date: date = FEATURE_DATE,
     cohort_size: int = 50,
     procedure_id: str = PROCEDURE_ID,
+    feature_version: str = "v3",
 ) -> ProcedureSequenceSnapshot:
     return ProcedureSequenceSnapshot(
         tenant_id=tenant_id,
@@ -67,7 +68,7 @@ def agregado_valido(
         procedure_id=procedure_id,
         procedure_name="Peeling",
         feature_date=feature_date,
-        feature_version="v1",
+        feature_version=feature_version,
         horizon_days=180,
         cohort_size=cohort_size,
         band_size=200,
@@ -117,8 +118,8 @@ def test_devolve_200_com_os_tres_eixos_de_identidade_e_as_regras_da_faixa(
     assert corpo["procedure_id"] == PROCEDURE_ID
     assert corpo["age_band"] == AGE_BAND
     assert corpo["feature_date"] == "2026-09-01"
-    assert corpo["feature_version"] == "v1"
-    assert corpo["model_version"] == "age-band-sequence-0.2.0"
+    assert corpo["feature_version"] == "v3"
+    assert corpo["model_version"] == "age-band-sequence-0.3.0"
     assert corpo["low_confidence"] is False
     assert corpo["cohort_size"] == 50
     assert corpo["rules"][0]["procedure_id"] == "proc-2"
@@ -237,7 +238,7 @@ def test_filtro_clinico_ligado_nao_remove_sugestao_da_rota_agregada(
         procedure_id=PROCEDURE_ID,
         procedure_name="Peeling",
         feature_date=FEATURE_DATE,
-        feature_version="v1",
+        feature_version="v3",
         horizon_days=180,
         cohort_size=50,
         band_size=200,
@@ -300,13 +301,13 @@ class FakePatientNextProcedureSource:
 
 
 def snapshot_paciente_valido(
-    *, tenant_id: str = "clinica-1", client_id: str = CLIENT_ID
+    *, tenant_id: str = "clinica-1", client_id: str = CLIENT_ID, feature_version: str = "v3"
 ) -> FeatureSnapshot:
     return FeatureSnapshot(
         tenant_id=tenant_id,
         client_id=client_id,
         feature_date=FEATURE_DATE,
-        feature_version="v1",
+        feature_version=feature_version,
         history_days=120,
         values={
             f"procedure_{LAST_PROCEDURE_UUID}_days_since_last": 5.0,
@@ -336,7 +337,7 @@ def test_devolve_200_com_ultimo_procedimento_e_sugestoes_da_paciente(
     corpo = resposta.json()
     assert corpo["client_id"] == CLIENT_ID
     assert corpo["feature_date"] == "2026-09-01"
-    assert corpo["model_version"] == "age-band-sequence-0.2.0"
+    assert corpo["model_version"] == "age-band-sequence-0.3.0"
     assert corpo["last_procedure"]["procedure_id"] == LAST_PROCEDURE_UUID
     assert corpo["last_procedure"]["days_since"] == 5
     assert corpo["suggestions"][0]["procedure_id"] == "proc-2"
@@ -469,6 +470,39 @@ def test_agregado_divergente_na_rota_do_paciente_responde_502(
     assert resposta.status_code == 502
 
 
+def test_agregado_da_contagem_v2_responde_502_sem_regras_na_rota_da_faixa(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte(FakeNextProcedureSource({AGE_BAND: agregado_valido(feature_version="v2")}))
+
+    resposta = client_autenticado.get(
+        PATH, params=parametros(), headers={**TENANT_HEADER, **AUTH_HEADER}
+    )
+
+    assert resposta.status_code == 502
+    assert "rules" not in resposta.json()
+
+
+def test_agregado_v2_com_snapshot_v2_responde_502_sem_sugestoes_na_rota_do_paciente(
+    client_autenticado: TestClient,
+) -> None:
+    sobrescreve_fonte_do_paciente(
+        FakePatientNextProcedureSource(
+            snapshot_paciente_valido(feature_version="v2"),
+            agregados={
+                None: agregado_valido(
+                    age_band=None, procedure_id=LAST_PROCEDURE_UUID, feature_version="v2"
+                )
+            },
+        )
+    )
+
+    resposta = client_autenticado.get(CLIENT_PATH, headers={**TENANT_HEADER, **AUTH_HEADER})
+
+    assert resposta.status_code == 502
+    assert "suggestions" not in resposta.json()
+
+
 def test_dias_desde_o_ultimo_absurdamente_grande_nao_derruba_a_rota_do_paciente(
     client_autenticado: TestClient,
 ) -> None:
@@ -476,7 +510,7 @@ def test_dias_desde_o_ultimo_absurdamente_grande_nao_derruba_a_rota_do_paciente(
         tenant_id="clinica-1",
         client_id=CLIENT_ID,
         feature_date=FEATURE_DATE,
-        feature_version="v1",
+        feature_version="v3",
         history_days=120,
         values={f"procedure_{LAST_PROCEDURE_UUID}_days_since_last": 1_000_000_000.0},
     )

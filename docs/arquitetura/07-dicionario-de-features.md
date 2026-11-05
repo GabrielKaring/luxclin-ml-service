@@ -44,7 +44,7 @@ e recusa o resto antes de qualquer chamada HTTP, o que a rota traduz em `400`. A
 a propensão por faixa etária: `app/services/propensity_service.py` declara
 `MODEL_VERSION = "age-band-popularity-0.1.0"`, o baseline de popularidade que serve as duas rotas de
 propensão enquanto não houver modelo treinado, e `app/services/next_procedure_service.py` declara
-`MODEL_VERSION = "age-band-sequence-0.2.0"`, a regra de associação do próximo procedimento. O vetor
+`MODEL_VERSION = "age-band-sequence-0.3.0"`, a regra de associação do próximo procedimento. O vetor
 de features não o carrega, porque ele identifica a inferência, não o dado de entrada.
 
 ## A janela mínima de histórico
