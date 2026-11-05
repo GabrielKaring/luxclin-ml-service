@@ -353,7 +353,8 @@ Escrita antes do código e antes de a massa 201 existir:
 item 7. Esta seção traz a medição e o "não perder". O resto do registro do item 5 do 0023, por
 clínica O, P, a elegibilidade, a captura, M ÷ O e o oráculo (ii), e o p10 da captura e o desfecho
 do item 1 do 0023, é calculado depois, com o oráculo, pelo passo 6 do item 7, e registrado nesta
-seção por emenda.
+seção por emenda. Esse resto foi calculado e registrado depois do commit de M e B, com o arquivo do
+oráculo, e está na subseção "Desfecho", no fim desta seção.
 
 - **Medição:** em 2026-11-05, entre 09:39 e 09:44, pelo comando de `app/evaluation/`. A v0.2 no
   commit `c7bb317` deste serviço, sobre o build `v2` do backend no commit `76ccaa1`; a v0.3 no
@@ -423,8 +424,8 @@ Pelo item 1 do 0023, com oito clínicas avaliáveis, o p10 de cada medida é o m
 |---|---|
 | (b) M ÷ B no p10, corte `≥ 0.97`, M e B do build `v3` | 1,0108 (`8c888725`), passa |
 | Clínicas avaliáveis abaixo do baseline | nenhuma |
-| (a) Captura no p10, corte `≥ 0.50` | pendente: calculada depois, com o oráculo |
-| **Desfecho pelo item 1 do 0023** | **pendente: calculado depois, com o oráculo** |
+| (a) Captura no p10, corte `≥ 0.50` | 0,4208 (`3171c3d7`), reprova |
+| **Desfecho pelo item 1 do 0023** | **reprovada** |
 | Reportado: M ÷ B no p10 contra 1,3 | 1,0108, abaixo |
 | Reportado: hit@3 no p10 contra 0,70 | 0,5066 (`e034b41a`), abaixo |
 
@@ -467,6 +468,45 @@ guarda são os sha256:
 | Relatório da v0.3 | `40b3ac39f1d3f6493ede3641752bb4aadc301fccf551ad722971cc39b9f976dc` |
 
 Depois da medição, o banco de desenvolvimento do backend ficou com o build `v3` em T.
+
+#### Desfecho
+
+Calculado em 2026-11-05, depois do commit de M e B, com o arquivo do oráculo da massa 201, pelo
+passo 6 do item 7 e pelo item 1 do 0023. M e B são os do build `v3`, pelas frações de acertos sobre
+unidades da tabela da medição. O e P vêm do arquivo do oráculo, e O − P e a captura saem deles sem
+arredondar. Por isso, duas células de O − P diferem em 0,0001 da subtração dos O e P mostrados na
+tabela: 0,0767 na `b817b6ac`, onde a subtração dá 0,0766, e 0,0415 na `02705da8`, onde dá 0,0416.
+Nenhuma elegibilidade muda por isso. As unidades do arquivo do oráculo batem com as dos relatórios
+nas 8 clínicas.
+
+Com o oráculo, por clínica. A captura só é calculada nas elegíveis, como no item 1 do 0023.
+
+| Clínica | O | P | O − P | Elegível | Captura | M ÷ O | (ii) |
+|---|---|---|---|---|---|---|---|
+| `a1a1cfdb` | 0,7567 | 0,7496 | 0,0071 | não | — | 0,9798 | 0,7567 |
+| `0c46555e` | 0,5884 | 0,5012 | 0,0872 | sim | 0,5534 | 0,9339 | 0,5734 |
+| `e034b41a` | 0,5528 | 0,3843 | 0,1685 | sim | 0,7838 | 0,9164 | 0,5409 |
+| `3171c3d7` | 0,5464 | 0,4867 | 0,0597 | sim | 0,4208 | 0,9634 | 0,5376 |
+| `49c8c0c2` | 0,7389 | 0,6870 | 0,0519 | sim | 0,4572 | 0,9749 | 0,7296 |
+| `b817b6ac` | 0,7933 | 0,7167 | 0,0767 | sim | 0,4972 | 0,9637 | 0,7854 |
+| `02705da8` | 0,8293 | 0,7877 | 0,0415 | não | — | 0,9839 | 0,8240 |
+| `8c888725` | 0,8418 | 0,8277 | 0,0141 | não | — | 0,9880 | 0,8374 |
+
+Cinco das oito clínicas são elegíveis, três ou mais, e a massa é avaliada. Com cinco elegíveis,
+⌈0,5⌉ = 1, e o p10 da captura é a menor delas: 0,4208, na `3171c3d7`, abaixo do corte de 0,50. O
+"não perder" passa, com 1,0108. Pelo item 1 do 0023, a v0.3 é **reprovada** na massa 201.
+
+Das cinco elegíveis, três ficam abaixo de 0,50, a `3171c3d7`, a `49c8c0c2` e a `b817b6ac`, e duas
+acima, a `0c46555e` e a `e034b41a`.
+
+A expectativa do item 8 foi calculada sobre as nove elegíveis das massas 101 e 102 juntas, na
+Decomposição do Contexto. Nelas, a captura esperada, com o hit@3 pela fórmula do item 3 do 0023 e
+base P, foi de 0,40 na mínima e 0,74 na mediana, e a captura medida, contra o desfecho gravado e
+com base B, foi de 0,13 e 0,70. Na massa 201, a captura medida, (M − B) ÷ (O − P), foi de 0,4208
+na mínima e 0,4972 na mediana das cinco elegíveis. Os conjuntos diferem: nove clínicas de duas
+massas, lá, e cinco de uma massa só, aqui.
+
+O resultado entra como está, pelo item 5 do 0023, e é o da primeira das três tentativas.
 
 ## Alternativas consideradas
 
