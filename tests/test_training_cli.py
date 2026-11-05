@@ -54,7 +54,7 @@ UNIDADES_POR_CORTE = PISO_DE_UNIDADES // len(CORTES)
 SALTOS = (1, 2, 1, 4, 1, 3, 2, 1, 4, 1, 3)
 PREFIXO_DO_MODEL_VERSION = "trained-next-procedure-0.4.0+"
 
-HIPERPARAMETROS = {
+HIPERPARAMETROS: dict[str, dict[str, Any]] = {
     "logreg": {
         "penalty": "l2",
         "C": 0.5,
