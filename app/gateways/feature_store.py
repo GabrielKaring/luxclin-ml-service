@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel
 
 from app.core.config import Settings
+from app.models.evaluation import EvaluationUnitsSnapshot
 from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AGE_BAND_PATTERN, AgeBandPropensitySnapshot
@@ -18,6 +19,9 @@ FEATURE_STORE_TENANT_HEADER = "X-Tenant-Id"
 
 _SAFE_IDENTIFIER = re.compile(r"(?!\.+$)[A-Za-z0-9._-]{1,64}")
 _SAFE_AGE_BAND = re.compile(AGE_BAND_PATTERN)
+_RETRY_AFTER_SECONDS = re.compile(r"[0-9]+")
+_RETRY_AFTER_MAX_DIGITS = 9
+_RETRY_AFTER_SATURATED_SECONDS = 999_999_999
 
 _SnapshotT = TypeVar("_SnapshotT", bound=BaseModel)
 
@@ -42,8 +46,27 @@ class FeatureStoreTimeoutError(FeatureStoreUnavailableError):
     """A fonte não respondeu dentro do teto de espera."""
 
 
+class FeatureStoreRateLimitedError(FeatureStoreUnavailableError):
+    """A fonte recusou a chamada pelo limite de taxa; o Retry-After vem em segundos, se veio.
+
+    Um Retry-After com mais de nove dígitos significativos chega saturado em 999.999.999 s.
+    """
+
+    def __init__(self, retry_after_seconds: int | None) -> None:
+        super().__init__("Feature store limitou a taxa de chamadas.")
+        self.retry_after_seconds = retry_after_seconds
+
+
 class ClientNotFoundError(FeatureStoreError):
     """A fonte não conhece esse cliente nesta clínica."""
+
+
+class FeatureDateNotMaterializedError(FeatureStoreError):
+    """A fonte não tem snapshot da clínica materializado nessa data de corte."""
+
+
+class EvaluationRequestRejectedError(FeatureStoreError):
+    """A fonte recusou o pedido de unidades: janela do desfecho aberta ou tenant inválido."""
 
 
 class InvalidIdentifierError(FeatureStoreError):
@@ -101,6 +124,24 @@ class HttpFeatureStoreGateway:
             return None
         return self._to_model(response, ProcedureSequenceSnapshot)
 
+    async def fetch_evaluation_units(
+        self, *, tenant_id: str, feature_date: date
+    ) -> EvaluationUnitsSnapshot:
+        _require_identifier(tenant_id, "tenant_id")
+        response = await self._request(
+            self._evaluation_units_url(), self._headers(tenant_id), self._params(feature_date)
+        )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise FeatureDateNotMaterializedError(
+                "Feature store sem snapshot da clínica materializado nessa data."
+            )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            logger.warning("Feature store recusou o pedido de unidades de avaliação: status 422.")
+            raise EvaluationRequestRejectedError(
+                "Feature store recusou o pedido de unidades de avaliação."
+            )
+        return self._to_model(response, EvaluationUnitsSnapshot)
+
     async def _request(
         self, url: str, headers: dict[str, str], params: dict[str, str]
     ) -> httpx.Response:
@@ -116,6 +157,8 @@ class HttpFeatureStoreGateway:
     def _to_model(self, response: httpx.Response, model: type[_SnapshotT]) -> _SnapshotT:
         if response.is_error:
             logger.warning("Feature store respondeu com falha: status %s.", response.status_code)
+            if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+                raise FeatureStoreRateLimitedError(_retry_after_seconds(response))
             raise FeatureStoreUnavailableError("Feature store indisponível.")
 
         try:
@@ -142,6 +185,10 @@ class HttpFeatureStoreGateway:
         base = self._settings.feature_store_url.rstrip("/")
         return f"{base}/procedure-sequences"
 
+    def _evaluation_units_url(self) -> str:
+        base = self._settings.feature_store_url.rstrip("/")
+        return f"{base}/evaluation-units"
+
     def _params(self, feature_date: date | None) -> dict[str, str]:
         if feature_date is None:
             return {}
@@ -158,6 +205,16 @@ class HttpFeatureStoreGateway:
 def _require_identifier(value: str, field: str) -> None:
     if not _SAFE_IDENTIFIER.fullmatch(value):
         raise InvalidIdentifierError(f"Valor inválido para {field}.")
+
+
+def _retry_after_seconds(response: httpx.Response) -> int | None:
+    raw = response.headers.get("Retry-After", "").strip()
+    if not _RETRY_AFTER_SECONDS.fullmatch(raw):
+        return None
+    significant = raw.lstrip("0") or "0"
+    if len(significant) > _RETRY_AFTER_MAX_DIGITS:
+        return _RETRY_AFTER_SATURATED_SECONDS
+    return int(significant)
 
 
 def _require_age_band(value: str) -> None:

@@ -17,9 +17,11 @@ app/
   core/            # configuração, multi-tenant, log, contexto e tratamento de erro
   services/        # regras de aplicação
   gateways/        # acesso a fonte externa, hoje a feature store
+  evaluation/      # comando da avaliação offline do próximo procedimento
   models/          # schemas Pydantic e, adiante, modelos de ML
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
+scripts/dev/       # ferramentas só de desenvolvimento, fora da imagem
 tests/             # testes automatizados
 ```
 
@@ -87,7 +89,7 @@ Não há análise estática externa neste serviço, e isso é decisão registrad
 | `GET /api/ml/features/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | vetor de features, com `feature_date`, `feature_version` e `insufficient_data` |
 | `GET /api/ml/procedure-propensity/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados pela faixa etária do paciente, com os três eixos de identidade, `age_band`, `low_confidence` e a evidência agregada de cada recomendação |
 | `GET /api/ml/procedure-propensity?age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | procedimentos ranqueados de uma faixa etária da clínica, sem recorte por paciente, com a mesma evidência agregada por recomendação |
-| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas, os três eixos de identidade, `age_band` e `low_confidence` |
+| `GET /api/ml/next-procedure/{client_id}` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | o último procedimento da paciente e o que a coorte dela costuma fazer depois, com a janela em datas e a coorte de cada sugestão, os três eixos de identidade, `age_band` e `low_confidence` |
 | `GET /api/ml/next-procedure?procedure_id=&age_band=` | exige `X-Tenant-Id` | `Authorization: Bearer <ML_SERVICE_TOKEN>` | as sequências que partem de um procedimento numa faixa etária da clínica, com `confidence`, `lift`, os percentis de dias e a evidência agregada de cada uma |
 
 As duas primeiras são rotas de processo, e por isso não dependem de `require_tenant_id`: elas falam
@@ -144,11 +146,13 @@ responde `404`, em vez de um ranking vazio sem identidade.
 
 As duas aceitam `?feature_date=AAAA-MM-DD` para pedir o snapshot de uma data de corte; omitido, o
 snapshot é o mais recente. Data posterior a hoje responde `400`: pedir o futuro é pedir uma resposta
-que só existiria com informação posterior ao corte. **A feature store ainda não honra esse
-parâmetro** — enquanto não honrar, ela devolve o snapshot vigente, e o serviço confere a data que
-voltou: corte anterior ao vigente responde `502`, em vez de servir o mais recente como se fosse do
-dia pedido. Corte posterior ao vigente responde `200`, e corretamente, porque o vigente naquela
-data é aquele mesmo. O porquê do parâmetro ter sido escolhido deste lado está no
+que só existiria com informação posterior ao corte. A feature store honra o parâmetro: devolve o
+snapshot vigente na data pedida, o mais recente com `feature_date` até ela, e o histórico de uma
+data passada existe quando o backend o materializa com `ml:build-features --date=AAAA-MM-DD`, que
+só conta atendimento iniciado até o fim daquele dia. O snapshot devolvido pode ser anterior ao
+corte, porque nem todo dia gera materialização, e responde `200` com a `feature_date` dele. O
+serviço continua conferindo a data que voltou: snapshot posterior ao corte responde `502`, em vez de
+servir dado mais novo como se fosse do dia pedido. O porquê do parâmetro ter sido escolhido deste lado está no
 [ADR 0012](docs/adr/0012-data-de-corte-como-parametro-de-saida.md).
 
 Cliente sem registro na feature store responde `404`, identificador fora de forma responde `400`,
@@ -163,12 +167,17 @@ vale para o agregado, que é recusado quando vem de outra clínica, de outra fai
 vez de imputar número sobre a média da população.
 
 As duas rotas de próximo procedimento servem a regra de associação do
-[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), `age-band-sequence-0.1.0`,
-lida da rota `procedure-sequences` da feature store. Para um procedimento X, cada procedimento Y que
-as pacientes da coorte fizeram depois vira uma sugestão com `confidence` (das que fizeram X, a
-fração que fez Y dentro do horizonte), `lift` (quanto ter feito X aumenta a chance de fazer Y,
-comparado com qualquer paciente da faixa) e os percentis p25, mediana e p75 dos dias até Y. A lista
-sai por `confidence` decrescente, com desempate pelo `procedure_id`.
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md), na versão do
+[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md), com a contagem do
+[ADR 0024](docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md),
+`age-band-sequence-0.3.0`, lida da rota `procedure-sequences` da feature store. A contagem anda por
+transições: um dia de atendimento da paciente e o dia de atendimento seguinte dela, até 180 dias
+depois. Para um procedimento X, cada procedimento Y que as pacientes da coorte fizeram no
+atendimento seguinte a um dia com X vira uma sugestão com `confidence` (das que fizeram X e
+voltaram, a fração que fez Y no atendimento seguinte), `lift` (quanto ter feito X aumenta a chance
+de fazer Y no atendimento seguinte, comparado com o atendimento seguinte a um dia qualquer da
+coorte) e os percentis p25, mediana e p75 dos dias entre o dia com X e o dia com Y. A lista sai por
+`confidence` decrescente, com desempate pelo `procedure_id`.
 
 A coorte é a da faixa quando ela tem pelo menos `ML_NEXT_PROCEDURE_MIN_SUPPORT` pacientes; abaixo
 disso, ou sem linha na fonte, a resposta recai no geral da clínica com `low_confidence` verdadeiro e
@@ -179,7 +188,16 @@ sai, e o `lift` vem nulo quando a base de comparação da faixa fica abaixo dele
 `confidence` ele deixaria calcular essa base. Na rota por faixa, `cohort_size` vem nulo abaixo do
 mesmo piso.
 
-Na do paciente, o último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
+Na do paciente, quando a faixa é servida e sai com menos de três sugestões, a lista é completada
+pelas sugestões do geral da clínica para o mesmo último procedimento, depois das da faixa e sem
+repetir procedimento. O geral só é pedido à fonte nesse caso, e só completa a lista quando o
+`cohort_size` dele menos o da faixa alcança `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE`: abaixo disso, a
+diferença entre as duas coortes sairia na mesma resposta, e a lista fica curta. Os pisos e o filtro
+clínico valem igual para as duas coortes. Cada sugestão traz o `age_band` da coorte que a sustenta,
+nulo quando ela vem do geral, e a evidência dela diz essa coorte no texto. A lista não é cortada em
+três.
+
+O último procedimento é o de menos dias em `procedure_<uuid>_days_since_last` no
 snapshot. A faixa, `missing_age`, a guarda de `ML_PROPENSITY_MIN_AGE` e o filtro de restrição
 clínica funcionam como na propensão. A janela sai em datas, contadas a partir do último
 procedimento: `expected_from`, `expected_on` e `expected_to` são a data dele somada aos três
@@ -189,18 +207,252 @@ Paciente sem nenhum procedimento no snapshot responde `200` com `last_procedure`
 sugestão. Se a clínica não tiver agregado nem para o geral, ou se a paciente estiver abaixo de
 `ML_PROPENSITY_MIN_AGE`, a resposta também é `200`: `last_procedure` vem preenchido, com
 `procedure_name` nulo, porque o nome só chega pelo agregado, e a lista vem vazia. `low_confidence`
-só vem verdadeiro quando foi o geral que se serviu. Se nada foi servido, ele vem falso.
+vem verdadeiro quando há recuo para o geral na resposta: o geral foi servido no lugar da faixa,
+mesmo que nenhuma sugestão tenha saído, ou completou a lista da faixa. Ele vem falso quando a faixa
+foi servida sem nada do geral e quando nada foi servido.
 
 A rota por faixa descreve a coorte e não filtra por restrição clínica. `procedure_id` fora de forma
 e faixa fora de `ML_AGE_BANDS` respondem `400`. Ela responde `404` quando a faixa não pode ser
 servida e nem o geral existe na fonte para aquele procedimento. As duas aceitam `?feature_date=`,
 com as mesmas regras da propensão. Também recusam com `502` o agregado de outra clínica, de outro
-procedimento ou de outra faixa. Na do paciente, a recusa vale ainda para o agregado de outra
-`feature_version` ou de `feature_date` posterior à do snapshot.
+procedimento, de outra faixa ou de `feature_version` diferente de `v3`, a da contagem que esta
+versão lê: a materialização ainda em `v2` responde `502` até ser refeita. Na do paciente, a recusa
+vale ainda para o agregado de outra `feature_version` ou de `feature_date` posterior à do snapshot,
+e vale também para o geral que foi pedido para completar a lista da faixa.
 
 O `/health` fica aberto porque o `HEALTHCHECK` do container depende dele e ele só devolve estado do
 processo. O `/metrics` exige token de serviço: ele expõe `uptime_seconds`, que denuncia restart e
 janela de deploy. Sem `ML_SERVICE_TOKEN` configurado, `/metrics` responde `503`, nunca `200`.
+
+## Avaliação offline do próximo procedimento
+
+O comando mede, numa data de corte T, o hit@3 do `age-band-sequence-0.3.0` e do baseline
+`age-band-popularity-0.1.0` em cada clínica pedida, e aplica o gate do p10 da razão do
+[ADR 0020](docs/adr/0020-modelo-de-proximo-procedimento-por-coorte.md). O procedimento, o contrato da
+rota de unidades e as limitações estão no
+[ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md), e as da contagem da v0.3 no
+[ADR 0024](docs/adr/0024-transicao-para-o-dia-seguinte-de-atendimento.md). O código está em
+`app/evaluation/`.
+
+**Pré-requisitos.**
+
+- A janela do desfecho precisa ter fechado: T + `horizon_days` ≤ hoje. Com 180 dias de horizonte, T é no
+  máximo hoje − 180. Fora disso o backend responde `422`
+  ([ADR 0021](docs/adr/0021-contrato-das-unidades-de-avaliacao.md) §1), e o comando para com código
+  `1` e a mensagem `A fonte recusou o corte T na clínica <tenant_id>: confira se T + horizon_days ≤
+  hoje e se o tenant é um UUID.`, porque o mesmo `422` vale para `tenant_id` que não é UUID.
+- T precisa estar materializado no backend para toda clínica pedida:
+
+```bash
+sail artisan ml:build-features --date=2026-04-18
+```
+
+**Comando.** `--feature-date` é obrigatório, no formato `AAAA-MM-DD`. `--tenant-id` é obrigatório e se
+repete, uma clínica por ocorrência; a clínica repetida é avaliada uma vez só. As clínicas são avaliadas
+em sequência.
+
+**Limite de taxa.** O backend limita as rotas internas da feature store por minuto, por clínica e por IP,
+e uma execução com várias clínicas grandes passa desse limite. Quando a feature store responde `429`, o
+comando espera os segundos do cabeçalho `Retry-After` e repete a mesma chamada. Se o cabeçalho faltar ou
+não for um número inteiro de segundos, espera 60 s. Cada espera gera um `WARNING` no stderr com o
+`tenant_id`, os segundos e o número da nova tentativa. `--rate-limit-retries N` limita as novas tentativas
+de cada chamada (padrão `5`; `0` desliga a espera). Esgotado o limite, o comando para com código `1`. A
+espera tem teto de 300 s: um `Retry-After` maior que isso também para o comando com código `1`, sem
+esperar menos, porque esperar menos que o pedido só traria outro `429`. As rotas `/api/ml/...` do
+serviço não esperam: para elas o `429` continua sendo `502`.
+
+```bash
+poetry run python -m app.evaluation --feature-date 2026-04-18 \
+  --tenant-id <tenant-id da clínica> --tenant-id <tenant-id de outra clínica>
+```
+
+Sem Poetry na máquina, o mesmo comando roda num container descartável. O container precisa alcançar a
+feature store: passe a rede do compose do backend em `--network` e a URL vista de dentro dela.
+
+```bash
+docker run --rm -v "$PWD":/w -w /w -e POETRY_CACHE_DIR=/tmp/pc -e HOME=/tmp \
+  --network <rede do compose do backend> \
+  -e ML_FEATURE_STORE_URL=http://<host do backend>/api/internal/feature-store \
+  -e ML_FEATURE_STORE_TOKEN=<token da feature store> \
+  python:3.12-slim sh -c 'pip install -q poetry==2.1.1 && poetry install -q && \
+    poetry run python -m app.evaluation --feature-date 2026-04-18 --tenant-id <tenant-id da clínica>'
+```
+
+O comando lê a mesma [configuração](#configuração) do serviço, então o modelo e o baseline são medidos
+com os pisos e as faixas que estão valendo.
+
+**Saída.** O relatório vai para stdout e não leva `unit_id`, `values` nem nenhum outro dado de
+unidade. Nada é gravado em arquivo. O relatório traz:
+
+- **no topo:** T e o `model_version` de cada lado;
+- **por clínica:**
+  - o `status` (`sem_unidade`, `suprimida`, `sem_avaliacao` ou `avaliavel`);
+  - as unidades no denominador e as excluídas por não terem último procedimento;
+  - o hit@3 do modelo e o do baseline, com acertos ÷ denominador;
+  - a razão modelo/baseline, que vem como `∞ (baseline zerou)` quando o baseline não acertou nenhuma e o
+    modelo acertou, e como `sem razão` quando a clínica não é avaliável;
+  - quantas respostas de cada lado vieram com `low_confidence`;
+  - o recorte temporal: T, o `horizon_days` e a janela do desfecho `(T, T + horizon_days]`;
+  - os eixos de identidade: os dois `model_version`, a `feature_version` e a `feature_date`;
+- **o gate:** `aprovado`, `reprovado` ou `nao_avaliado`, com o número de clínicas avaliáveis, o p10 e
+  as clínicas abaixo do corte e abaixo do baseline;
+- **as limitações** dos ADRs 0021 e 0024, numa linha.
+
+Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de feature
+de idade ausente, que sai uma vez por lado: dois por unidade avaliada sem idade e um por unidade
+excluída por não ter último procedimento. Com `--verbose`, sai também o `INFO` de cada resposta
+servida, dois por unidade avaliada, um por lado, e um por unidade excluída por não ter último
+procedimento, que também passa pelo modelo, além do de cada clínica avaliada. Também sai a linha
+`HTTP Request: GET <url> ...` do `httpx` a cada requisição à feature store, com a URL e os parâmetros
+dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de paciente. O
+`ML_LOG_LEVEL` não vale para o comando.
+
+**Códigos de saída:**
+
+| Código | Quando |
+| --- | --- |
+| `0` | O relatório saiu inteiro. Vale também para gate reprovado ou não avaliado, porque o resultado é dado e não falha. |
+| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; falha da feature store; ou o limite de taxa (`429`) que continuou depois de `--rate-limit-retries` novas tentativas da mesma chamada, ou que pediu para esperar mais que o teto de 300 s, com a mensagem `Não é indisponibilidade: rode de novo mais tarde`. |
+| `2` | Argumento ausente ou inválido. |
+
+## Massa de holdout para desenvolvimento
+
+`scripts/dev/holdout_mass.py` gera a massa sintética em que a v0.2 do próximo procedimento é medida
+pelo protocolo de holdout do
+[ADR 0022](docs/adr/0022-lista-da-faixa-completada-pela-coorte-geral.md) §6. **É só de
+desenvolvimento.** O script escreve por SQL no Postgres local do backend, a única exceção à
+fronteira do serviço, declarada no ADR 0022 §7. Ele fica fora de `app/`, nada do serviço o importa,
+e ele não entra na imagem.
+
+O script é Python puro, sem dependência, e não fala com o banco: ele imprime o SQL em stdout, e
+quem roda o `psql` é o operador. O SQL cria 2 ou 3 clínicas novas, marcadas no nome como "Holdout
+sintético ML" e "(não representa clínica real)", com documento `SINT-<semente>-<n>`. Cada clínica
+tem assinatura premium manual, profissionais, procedimentos e pacientes com histórico de T − 380
+dias até T + 195 dias. Uma parte das pacientes fica sem data de nascimento. Os e-mails ficam no
+domínio `holdout-ml.test`, e o CPF fica nulo. O padrão de sucessor plantado é outro que o do seeder
+do backend: outros mapas X→Y, o corte de idade em 45 anos e outra proporção de seguir o padrão.
+
+**Guarda.** Quem barra o banco errado é o próprio SQL, e não o script, que não sabe onde o SQL vai
+ser aplicado. Tudo entra numa transação só, e antes de gravar qualquer linha o SQL recusa e aborta
+quando:
+
+- o `current_user` não é `sail`, o usuário do Postgres local do Sail;
+- a conexão chegou por rede a um endereço que não é loopback (`inet_server_addr()` fora de
+  `127.0.0.0/8` e de `::1`). Por socket ou por loopback, a guarda passa;
+- alguma clínica da semente já existe;
+- o papel global `client` não existe.
+
+Nos quatro casos nada é gravado. Por isso o `psql` roda dentro do container do Postgres, por
+socket, como no roteiro abaixo. Pela rede do compose, a partir de outro container, a guarda recusa.
+
+A mesma semente e o mesmo T geram o mesmo SQL e os mesmos `tenant_id`, qualquer que seja a data de
+hoje.
+
+**Parâmetros.**
+
+| Opção | Padrão | O que é |
+| --- | --- | --- |
+| `--cutoff` | obrigatório | T, no formato `AAAA-MM-DD`. O histórico vai até T + 195 dias, que precisa ser anterior a hoje. |
+| `--seed` | `20261231` | semente da massa, de 1 a 99999999 |
+| `--clinics` | `3` | número de clínicas, `2` ou `3` |
+| `--today` | a data de hoje | hoje, só para conferir que T + 195 dias já passou |
+
+O resumo vai para stderr: a semente, T, a janela do desfecho e, por clínica, o `tenant_id`, as
+pacientes, as sem nascimento, as unidades de avaliação em T, os atendimentos e quantas coortes
+(faixa, procedimento) têm 20 pacientes ou mais. Parâmetro recusado sai com código `2`, sem SQL.
+
+**Roteiro**, da raiz deste repositório e com o backend local de pé:
+
+1. Gerar o SQL. Guarde os `tenant_id` que saem em stderr.
+
+```bash
+python3 -m scripts.dev.holdout_mass --cutoff 2026-04-18 > /tmp/holdout.sql
+```
+
+2. Aplicar no Postgres do backend, dentro do container dele, como `sail`. O banco é o
+   `DB_DATABASE` do `.env` do backend. A última linha do SQL roda o `ANALYZE` de `users`,
+   `model_has_roles`, `procedures` e `appointments` depois do `COMMIT`. Sem ele, a rota de unidades
+   de avaliação fica lenta até o autovacuum passar.
+
+```bash
+docker compose -f <backend>/docker-compose.yml exec -T pgsql \
+  psql -U sail -d <DB_DATABASE> < /tmp/holdout.sql
+```
+
+3. Materializar T, no backend:
+
+```bash
+sail artisan ml:build-features --date=2026-04-18
+```
+
+4. Medir, pelo comando da [avaliação offline](#avaliação-offline-do-próximo-procedimento), com um
+   `--tenant-id` para cada clínica gerada.
+
+Para gerar de novo com a mesma semente, recrie o banco do backend antes. Para outra massa, use
+outra semente.
+
+O v1 não muda: ele continua sendo a massa reproduzível da medição do ADR 0022.
+
+### Gerador v2: padrão sorteado e oráculo
+
+`scripts/dev/holdout_mass_v2.py` gera a massa das tentativas do
+[ADR 0023](docs/adr/0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md). No v2, o padrão
+de cada clínica é sorteado pela semente, nas faixas do §2 do ADR: o catálogo, a popularidade, os
+perfis etários, o sucessor por perfil e procedimento, a intensidade do sinal e o tamanho. A agenda
+tem número de profissionais proporcional ao tamanho, para manter a carga do v1: um para cada 155
+pacientes, e nunca menos que 4. Nas massas medidas (pior carga 155 por profissional, a do v1),
+nenhuma visita foi adiada nem descartada por falta de horário. O resto é igual ao v1. A massa tem sempre oito clínicas, e a mesma semente e o mesmo T geram o mesmo
+SQL e o mesmo oráculo.
+
+A guarda, a transação única, o `ANALYZE` e a marcação sintética são os do v1. O nome das clínicas
+traz "Holdout sintético ML v2" e "(não representa clínica real)", e o documento é
+`SINT2-<semente>-<n>`. Os identificadores, os documentos e os e-mails não colidem com os do v1 para
+a mesma semente.
+
+| Opção | Padrão | O que é |
+| --- | --- | --- |
+| `--cutoff` | obrigatório | T, no formato `AAAA-MM-DD`, com T + 195 dias antes de hoje |
+| `--seed` | obrigatório | semente da massa, de 1 a 99999999; as do protocolo estão no ADR 0023 §4 |
+| `--oracle` | obrigatório | arquivo em que o oráculo é gravado |
+| `--today` | a data de hoje | hoje, só para conferir que T + 195 dias já passou |
+
+O que sai, e onde:
+
+- **SQL**, em stdout, como no v1;
+- **resumo**, em stderr: a semente, T, a janela do desfecho e, por `tenant_id`, as pacientes, as
+  sem nascimento, as unidades em T e os atendimentos. Nenhum parâmetro sorteado, nenhuma contagem
+  por procedimento ou por faixa;
+- **oráculo**, só no arquivo de `--oracle`: um JSON com a semente, T e, por `tenant_id`, `units`,
+  `oracle_i`, `oracle_ii` e `popularity`, como no ADR 0023 §3. O script recusa, com código `2` e
+  sem SQL, o caminho `-`, um caminho que seja o stdout ou o stderr, e o que não for arquivo comum.
+  Se o arquivo não puder ser gravado, ele sai com código `1`, também sem SQL.
+
+O arquivo do oráculo de uma massa de tentativa só é aberto depois de a medição dela estar
+registrada (ADR 0023 §3 e §5). Gerar, aplicar e medir seguem o roteiro do v1:
+
+```bash
+python3 -m scripts.dev.holdout_mass_v2 --cutoff 2026-04-18 --seed <semente> \
+  --oracle /tmp/oraculo-<semente>.json > /tmp/holdout-v2.sql
+```
+
+### Simulação de viabilidade do critério
+
+`scripts/dev/criteria_viability.py` refaz a simulação que fixou o tamanho e o número de clínicas
+do ADR 0023 §2. Ela sorteia as clínicas pelas mesmas regras do gerador v2, sem gerar massa e sem
+banco, e mede em quantas massas o modelo ideal, que serve o top-3 do oráculo (ii), passa nos dois
+critérios do §1, com as unidades sorteadas como a avaliação mede.
+
+```bash
+python3 -m scripts.dev.criteria_viability --seed 9911
+```
+
+A saída vai para stdout, em duas tabelas de faixa de pacientes por número de clínicas: a chance de
+passar nos dois critérios, com a de ter três ou mais elegíveis, e a chance de o oráculo (i) passar
+da meta de 0,70 e do gate de 1,3, que o ADR só reporta. Sem opção, ela roda as sete faixas e as
+colunas de 6, 7 e 8 clínicas do ADR, com 1000 massas por célula, o que leva perto de vinte
+minutos. `--masses`, `--clinics` e `--sizes` (no formato `1200-2800`) recortam a tabela. As
+sementes do protocolo (101, 102 e 201 a 203) são recusadas. A simulação é aproximada, e o ADR
+registra como nas Limitações.
 
 ## Token de serviço: geração e rotação
 

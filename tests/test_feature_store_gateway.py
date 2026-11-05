@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import json
 import logging
 from collections.abc import Callable
 from datetime import date
@@ -9,14 +11,18 @@ import pytest
 from app.core.config import Settings, parse_age_bands
 from app.gateways.feature_store import (
     ClientNotFoundError,
+    EvaluationRequestRejectedError,
+    FeatureDateNotMaterializedError,
+    FeatureStoreRateLimitedError,
     FeatureStoreTimeoutError,
     FeatureStoreUnavailableError,
     HttpFeatureStoreGateway,
     InvalidIdentifierError,
     log_feature_store_token_status,
 )
+from app.models.evaluation import EvaluationUnitsSnapshot
 from app.models.features import FeatureSnapshot
-from app.models.next_procedure import ProcedureSequenceSnapshot
+from app.models.next_procedure import MAX_HORIZON_DAYS, ProcedureSequenceSnapshot
 from app.models.propensity import AgeBand, AgeBandPropensitySnapshot
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -616,3 +622,320 @@ def test_cohort_size_maior_que_band_size_em_sequencias_de_procedimento_vira_indi
 
     with pytest.raises(FeatureStoreUnavailableError):
         buscar_sequencias(gateway, "tenant-1", "proc-1")
+
+
+UNIT_ID_SENSIVEL = "4f1c2a9e-unidade-sensivel"
+VALOR_SENSIVEL = 4242.5
+
+
+def unidades_validas(**sobrescritas: object) -> dict[str, object]:
+    unidade: dict[str, object] = {
+        "unit_id": UNIT_ID_SENSIVEL,
+        "history_days": 412,
+        "values": {"age_band_years": 35, "procedure_p1_days_since_last": VALOR_SENSIVEL},
+        "outcome_procedure_ids": ["proc-2", "proc-3"],
+    }
+    payload: dict[str, object] = {
+        "tenant_id": "tenant-1",
+        "feature_date": "2026-04-01",
+        "feature_version": "v2",
+        "horizon_days": 180,
+        "suppressed": False,
+        "units": [unidade],
+    }
+    for chave, valor in sobrescritas.items():
+        if chave in unidade:
+            unidade[chave] = valor
+        else:
+            payload[chave] = valor
+    return payload
+
+
+def sem_campo(payload: dict[str, object], campo: str) -> dict[str, object]:
+    return {chave: valor for chave, valor in payload.items() if chave != campo}
+
+
+def buscar_unidades(
+    gateway: HttpFeatureStoreGateway,
+    tenant_id: str = "tenant-1",
+    feature_date: date = date(2026, 4, 1),
+) -> EvaluationUnitsSnapshot:
+    return asyncio.run(
+        gateway.fetch_evaluation_units(tenant_id=tenant_id, feature_date=feature_date)
+    )
+
+
+@pytest.mark.parametrize(
+    ("token", "authorization_esperado"),
+    [("segredo-123", "Bearer segredo-123"), ("", None)],
+    ids=["com_token", "sem_token"],
+)
+def test_unidades_de_avaliacao_pede_a_rota_com_tenant_token_e_feature_date(
+    token: str, authorization_esperado: str | None
+) -> None:
+    requisicoes: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requisicoes.append(request)
+        return httpx.Response(200, json=unidades_validas())
+
+    gateway, _ = gateway_com_transporte(
+        _handler,
+        settings=Settings(
+            feature_store_url="http://fonte.test/api/internal/feature-store/",
+            feature_store_token=token,
+        ),
+    )
+
+    buscar_unidades(gateway, "tenant-abc", date(2026, 3, 5))
+
+    requisicao = requisicoes[0]
+    assert requisicao.method == "GET"
+    assert requisicao.url.copy_with(query=None) == httpx.URL(
+        "http://fonte.test/api/internal/feature-store/evaluation-units"
+    )
+    assert dict(requisicao.url.params) == {"feature_date": "2026-03-05"}
+    assert requisicao.headers["X-Tenant-Id"] == "tenant-abc"
+    assert requisicao.headers.get("Authorization") == authorization_esperado
+
+
+def test_unidades_de_avaliacao_traduzem_o_200_e_valores_inteiros_viram_float() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(200, unidades_validas()))
+
+    snapshot = buscar_unidades(gateway)
+
+    assert snapshot.tenant_id == "tenant-1"
+    assert snapshot.feature_date == date(2026, 4, 1)
+    assert snapshot.feature_version == "v2"
+    assert snapshot.horizon_days == 180
+    assert snapshot.suppressed is False
+    assert len(snapshot.units) == 1
+    unidade = snapshot.units[0]
+    assert unidade.unit_id == UNIT_ID_SENSIVEL
+    assert unidade.history_days == 412
+    assert unidade.outcome_procedure_ids == ["proc-2", "proc-3"]
+    assert unidade.values == {
+        "age_band_years": 35.0,
+        "procedure_p1_days_since_last": VALOR_SENSIVEL,
+    }
+    assert type(unidade.values["age_band_years"]) is float
+
+
+@pytest.mark.parametrize("suprimida", [True, False], ids=["suprimida", "sem_unidade"])
+def test_unidades_de_avaliacao_vazias_preservam_o_suppressed_da_fonte(suprimida: bool) -> None:
+    gateway, _ = gateway_com_transporte(
+        resposta_json(200, unidades_validas(suppressed=suprimida, units=[]))
+    )
+
+    snapshot = buscar_unidades(gateway)
+
+    assert snapshot.units == []
+    assert snapshot.suppressed is suprimida
+
+
+def test_unidades_de_avaliacao_aceitam_horizonte_igual_ao_teto() -> None:
+    gateway, _ = gateway_com_transporte(
+        resposta_json(200, unidades_validas(horizon_days=MAX_HORIZON_DAYS))
+    )
+
+    snapshot = buscar_unidades(gateway)
+
+    assert snapshot.horizon_days == MAX_HORIZON_DAYS
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        json.dumps(unidades_validas(outcome_procedure_ids=[])).encode(),
+        json.dumps(unidades_validas(history_days=-1)).encode(),
+        json.dumps(unidades_validas(horizon_days=0)).encode(),
+        json.dumps(unidades_validas(horizon_days=MAX_HORIZON_DAYS + 1)).encode(),
+        json.dumps(unidades_validas(suppressed=True)).encode(),
+        json.dumps(sem_campo(unidades_validas(), "tenant_id")).encode(),
+        json.dumps(sem_campo(unidades_validas(), "units")).encode(),
+        json.dumps(sem_campo(unidades_validas(), "suppressed")).encode(),
+        b"nao e json",
+    ],
+    ids=[
+        "desfecho_vazio",
+        "history_days_negativo",
+        "horizonte_zero",
+        "horizonte_acima_do_teto",
+        "suprimida_com_unidades",
+        "sem_tenant_id",
+        "sem_units",
+        "sem_suppressed",
+        "corpo_nao_json",
+    ],
+)
+def test_unidades_de_avaliacao_fora_do_contrato_viram_indisponibilidade(corpo: bytes) -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=corpo)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_unidades(gateway)
+
+
+def test_unidades_de_avaliacao_com_404_viram_data_nao_materializada() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(404, {"code": "NOT_FOUND"}))
+
+    with pytest.raises(FeatureDateNotMaterializedError):
+        buscar_unidades(gateway)
+
+
+@pytest.mark.parametrize("status", [401, 500, 503])
+def test_unidades_de_avaliacao_com_erro_http_que_nao_e_404_nem_422_viram_indisponibilidade(
+    status: int,
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(status, {"code": "ERRO"}))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_unidades(gateway)
+
+
+def resposta_429(retry_after: str | None) -> Handler:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return httpx.Response(429, json={"code": "TOO_MANY_REQUESTS"}, headers=headers)
+
+    return _handler
+
+
+@pytest.mark.parametrize(
+    "buscar_na_rota",
+    [
+        lambda gateway: buscar_unidades(gateway),
+        lambda gateway: buscar(gateway, "tenant-1", "cliente-1"),
+        lambda gateway: buscar_propensao_por_faixa(gateway, "tenant-1", "18-24"),
+        lambda gateway: buscar_sequencias(gateway, "tenant-1", "proc-1"),
+    ],
+    ids=["evaluation_units", "clients", "procedure_propensity", "procedure_sequences"],
+)
+def test_429_em_cada_rota_vira_limite_de_taxa_com_retry_after_e_segue_sendo_indisponibilidade(
+    buscar_na_rota: Callable[[HttpFeatureStoreGateway], object],
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_429("17"))
+
+    with pytest.raises(FeatureStoreRateLimitedError) as erro:
+        buscar_na_rota(gateway)
+
+    assert erro.value.retry_after_seconds == 17
+    assert isinstance(erro.value, FeatureStoreUnavailableError)
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "segundos_esperados"),
+    [
+        ("999999999", 999999999),
+        ("1000000", 1000000),
+        ("0000000000005", 5),
+        ("1234567890", 999999999),
+        (None, None),
+        ("", None),
+        ("daqui-a-pouco", None),
+        ("-5", None),
+        ("1.5", None),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", None),
+    ],
+    ids=[
+        "nove_digitos",
+        "sete_digitos",
+        "zeros_a_esquerda",
+        "dez_digitos_satura",
+        "ausente",
+        "vazio",
+        "texto",
+        "negativo",
+        "fracionario",
+        "data_http",
+    ],
+)
+def test_retry_after_so_vira_segundos_quando_e_inteiro_ascii_e_satura_acima_de_nove_digitos(
+    retry_after: str | None, segundos_esperados: int | None
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_429(retry_after))
+
+    with pytest.raises(FeatureStoreRateLimitedError) as erro:
+        buscar_unidades(gateway)
+
+    assert erro.value.retry_after_seconds == segundos_esperados
+
+
+def test_unidades_de_avaliacao_com_422_viram_pedido_recusado_e_nao_indisponibilidade() -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(422, {"code": "VALIDATION_ERROR"}))
+
+    with pytest.raises(EvaluationRequestRejectedError) as erro:
+        buscar_unidades(gateway)
+
+    assert not isinstance(erro.value, FeatureStoreUnavailableError)
+
+
+@pytest.mark.parametrize(
+    "buscar_na_rota_irma",
+    [
+        lambda gateway: buscar(gateway, "tenant-1", "cliente-1"),
+        lambda gateway: buscar_propensao_por_faixa(gateway, "tenant-1", "18-24"),
+        lambda gateway: buscar_sequencias(gateway, "tenant-1", "proc-1"),
+    ],
+    ids=["clients", "procedure_propensity", "procedure_sequences"],
+)
+def test_422_nas_rotas_irmas_continua_virando_indisponibilidade(
+    buscar_na_rota_irma: Callable[[HttpFeatureStoreGateway], object],
+) -> None:
+    gateway, _ = gateway_com_transporte(resposta_json(422, {"code": "VALIDATION_ERROR"}))
+
+    with pytest.raises(FeatureStoreUnavailableError):
+        buscar_na_rota_irma(gateway)
+
+
+@pytest.mark.parametrize(
+    ("falha", "erro_esperado"),
+    [
+        (httpx.ReadTimeout, FeatureStoreTimeoutError),
+        (httpx.ConnectError, FeatureStoreUnavailableError),
+    ],
+    ids=["timeout", "conexao_recusada"],
+)
+def test_unidades_de_avaliacao_com_falha_de_transporte_viram_erro_da_fonte(
+    falha: type[httpx.TransportError], erro_esperado: type[Exception]
+) -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        raise falha("falha", request=request)
+
+    gateway, _ = gateway_com_transporte(_handler)
+
+    with pytest.raises(erro_esperado):
+        buscar_unidades(gateway)
+
+
+def test_rejeita_tenant_id_invalido_em_unidades_de_avaliacao_sem_fazer_chamada_http() -> None:
+    gateway, transporte = gateway_com_transporte(resposta_json(200, unidades_validas()))
+
+    with pytest.raises(InvalidIdentifierError):
+        buscar_unidades(gateway, "a/b")
+
+    assert transporte.chamadas == []
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        (200, unidades_validas()),
+        (200, unidades_validas(history_days=-1)),
+        (500, unidades_validas()),
+    ],
+    ids=["no_contrato", "fora_do_contrato", "erro_http"],
+)
+def test_log_das_unidades_de_avaliacao_nao_carrega_unit_id_nem_values(
+    resposta: tuple[int, dict[str, object]], caplog: pytest.LogCaptureFixture
+) -> None:
+    status, payload = resposta
+    gateway, _ = gateway_com_transporte(resposta_json(status, payload))
+
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(FeatureStoreUnavailableError):
+        buscar_unidades(gateway)
+
+    assert UNIT_ID_SENSIVEL not in caplog.text
+    assert str(VALOR_SENSIVEL) not in caplog.text
