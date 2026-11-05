@@ -34,10 +34,13 @@ o marca como superado. O histórico da decisão é parte do valor.
 | 0022 | [Próximo procedimento v0.2: a lista da faixa completada pela coorte geral](0022-lista-da-faixa-completada-pela-coorte-geral.md) | A origem de cada sugestão, o `low_confidence` com duas coortes e o holdout que mede a v0.2 |
 | 0023 | [Próximo procedimento: critério duplo, massa sorteada e até três tentativas](0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md) | Captura do ganho possível sobre a popularidade e não perder para ela, o gerador v2 com padrão sorteado, o oráculo de cada massa e as sementes fixas |
 | 0024 | [Próximo procedimento v0.3: a transição para o dia seguinte de atendimento](0024-transicao-para-o-dia-seguinte-de-atendimento.md) | A contagem nova de `procedure-sequences`, com a `feature_version` `v3`, e o desenho e o resultado medido da primeira tentativa do 0023 |
+| 0025 | [Próximo procedimento v0.4: um modelo supervisionado treinado por clínica](0025-modelo-treinado-do-proximo-procedimento.md) | O desenho da segunda tentativa do 0023: exemplos de treino em cortes anteriores, os dois candidatos com hiperparâmetros fixos, o filtro do par divulgável, o artefato e a condição para ser servido |
 
-Os ADRs 0003 a 0006, o 0013 e o 0016 decidem sobre código que **ainda não existe**. Nos primeiros é
-treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização já entrega e
-nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava). O 0005, o
+Os ADRs 0003 a 0006, o 0013, o 0016 e o 0025 decidem sobre código que **ainda não existe**. Nos
+primeiros é treino e artefato de modelo que faltam; no 0013 e no 0016, o dado que a materialização
+já entrega e nenhum score deste serviço lê ainda (o 0016 foi emendado para as chaves que ela grava);
+no 0025, o treino, o artefato e o serving da v0.4, a segunda tentativa do 0023, desenhada antes do
+código e ainda não medida. O 0005, o
 0017, o 0020, o 0022, o 0023 e o 0024 estão a cavalo entre as duas listas: os três eixos que o 0005
 exige já saem na propensão servida, e o resto dele espera o treino; o filtro do 0017 existe,
 desligado, e ligá-lo espera o catálogo declarado e a decisão sobre a vigência da regra clínica; o
