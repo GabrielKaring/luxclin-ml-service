@@ -1,6 +1,6 @@
 # ADR 0007 — Sem análise estática externa neste serviço
 
-- **Status:** Aceito
+- **Status:** Substituído por [0026](0026-sonarcloud-no-servico-de-ml.md)
 - **Data:** 2026-09-14
 
 ## Contexto

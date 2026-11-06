@@ -1,6 +1,6 @@
 # ADR 0014 — Identidade conferida na resposta da fonte
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-04 (ver "Emenda: a fonte passou a honrar o corte")
 - **Data:** 2026-09-15
 - **Atualiza:** o mapa do ADR [0011](0011-erro-de-dominio-para-status-http.md), que ganhou uma
   sétima entrada, e estende ao eixo de identidade o princípio que o ADR
@@ -102,3 +102,32 @@ produção hoje, e porque campo opcional aqui não protege.
 **O que obrigaria a revisitar:** a fonte canonizar identificador por decisão própria, caso em que a
 comparação byte a byte precisa de um contrato de normalização escrito dos dois lados, e não de ser
 afrouxada de um lado só.
+
+## Emenda: a fonte passou a honrar o corte
+
+**Data:** 2026-11-04
+
+Os itens 3 e 5 se apoiam num `README` que mandava esperar o `502` de corte não honrado enquanto a
+fonte não aceitasse data. Essa premissa venceu: o `luxclin-backend` honra o `feature_date` desde
+2026-09-16 (commit `425c97c`, a rota interna; o cálculo e a persistência por data vêm de `c3b9871`
+e `8cdb40d`, de 2026-09-15), devolvendo o snapshot vigente na data pedida, o mais recente com
+`feature_date` até ela, e o `README` deixou de mandar esperar esse `502`.
+
+O que muda e o que não muda em relação ao texto original:
+
+- **O `502` de corte não honrado deixa de ser esperado.** Ele continua como guarda:
+  `require_honored_date`, em `app/services/feature_service.py`, recusa o snapshot com `feature_date`
+  posterior ao corte pedido. O snapshot anterior ao corte é resposta válida, porque nem todo dia gera
+  materialização. Quando o `502` de corte aparece, o defeito é da fonte, e não há mais leitura em que
+  ele seja rotina.
+- **O item 3 não muda.** A ordem das guardas se sustenta no primeiro argumento, o de que conferir a
+  data antes da identidade inverte a pergunta. O agravante perdeu força, porque o operador não é mais
+  ensinado a ignorar o erro de corte, mas um snapshot de outra clínica que viesse também fora do
+  corte ainda sairia com a mensagem do erro errado.
+- **O item 5 não muda.** O `502` de corte continua sem linha de log própria, então a recusa de
+  identidade continua precisando da dela para não se confundir com ele.
+- **A fonte está em produção.** A consequência negativa justifica o custo dos dois campos
+  obrigatórios com "não há fonte em produção hoje". Isso deixou de valer: o backend está em produção
+  desde 2026-10-19 (`docs/deploy.md` do backend), e a rota interna do snapshot devolve `tenant_id` e
+  `client_id` (`FeatureSnapshotResource`). A exigência continua a mesma; o que mudou é que agora ela
+  vale para uma fonte que já está no ar.

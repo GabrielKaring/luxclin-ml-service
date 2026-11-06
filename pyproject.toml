@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Microsserviço de análise preditiva da LuxClin (FastAPI)"
 authors = [{ name = "LuxClin Platform Team" }]
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "Proprietary" }
 requires-python = ">=3.11,<4.0"
 dependencies = [
     "fastapi (>=0.115.0,<0.116.0)",
@@ -12,6 +12,11 @@ dependencies = [
     "pydantic (>=2.9.0,<3.0.0)",
     "pydantic-settings (>=2.7.0,<3.0.0)",
     "httpx (>=0.27.0,<0.28.0)",
+    "scikit-learn (>=1.7,<1.8)",
+    "numpy (>=2.2,<2.5)",
+    "joblib (>=1.5,<2.0)",
+    "threadpoolctl (>=3.1,<4.0)",
+    "sentry-sdk[fastapi] (>=2.74.0,<3.0.0)",
 ]
 
 [project.urls]
@@ -55,12 +60,20 @@ select = [
 "app/api/routes/**/*.py" = ["B008"]
 # assert é o idioma de asserção do pytest, não uma checagem de produção.
 "tests/**/*.py" = ["S101"]
+# O SQL da massa de desenvolvimento só interpola valores gerados pelo próprio script, escapados por
+# `_literal`; nada vem de entrada externa.
+"scripts/dev/**/*.py" = ["S608"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "tests"]
+files = ["app", "tests", "scripts"]
+
+# O scikit-learn, o joblib e o threadpoolctl não publicam tipos; o que sai deles é tratado como Any.
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "joblib.*", "threadpoolctl"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_typed = true

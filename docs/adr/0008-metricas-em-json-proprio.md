@@ -5,6 +5,8 @@
   serviço: o endpoint não responde mais sem token, e a pendência da RN 02 que o último parágrafo
   daquela seção registra como aberta foi paga.
 - **Data:** 2026-09-14
+- **Atualizado por:** o ADR [0027](0027-sentry-no-servico-de-ml.md), no item 1 da decisão: o Sentry
+  entra como coletor de erros e transações. O que este ADR decide sobre métricas não muda.
 
 ## Contexto
 

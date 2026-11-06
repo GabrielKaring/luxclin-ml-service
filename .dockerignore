@@ -13,6 +13,7 @@
 coverage.xml
 htmlcov
 tests
+scripts
 docs
 .env
 .env.*
@@ -21,3 +22,5 @@ Dockerfile
 docker-compose*.yml
 README.md
 LICENSE
+AUTORIA.md
+LICENCAS-TERCEIROS.md

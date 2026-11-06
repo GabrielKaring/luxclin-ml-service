@@ -1,7 +1,26 @@
 # ADR 0020 — Modelo de próximo procedimento por coorte etária
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-04 (ver item 7, "Resultado medido sobre seed sintético")
 - **Data:** 2026-09-23
+- **Atualizado por:**
+  - o ADR [0021](0021-contrato-das-unidades-de-avaliacao.md), no item 7, que deixou em aberto de onde a
+    unidade de avaliação vem e como o gate é calculado;
+  - o ADR [0022](0022-lista-da-faixa-completada-pela-coorte-geral.md), nos itens 1 e 5, cuja rota do
+    paciente passa a montar a lista com duas coortes; no item 4, cuja frase do geral passa a valer por
+    sugestão; no item 6, cuja conferência de identidade passa a valer também para o agregado do geral;
+    e no `model_version` das duas rotas;
+  - o ADR [0023](0023-criterio-duplo-em-massa-sorteada-e-tres-tentativas.md), no item 7, para as
+    versões medidas em massa sintética pelo protocolo dele: o corte de aceite deixa de ser o gate de
+    razão e passa a ser o critério de captura, e o gate continua calculado e reportado. A medição
+    sobre dado real continua com o corte do item 7;
+  - o ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md), na definição das contagens
+    do Contexto, usada nos itens 1 e 2; no item 1, cuja base do `lift` muda; no item 4, cuja frase
+    da evidência muda; no item 6, que ganha a recusa pela `feature_version`; e no `model_version`,
+    que muda no item 3 do 0022;
+  - o ADR [0025](0025-modelo-treinado-do-proximo-procedimento.md), para a rota do paciente servida
+    pelo modelo treinado, e só para ela: no item 1, cuja `confidence` passa a ser a probabilidade do
+    modelo e cujo `lift` passa a ser nulo; no item 2, cujo piso de robustez não vale para o modelo
+    treinado; no item 4, cuja frase da evidência ganha um prefixo; e no `model_version` dessa rota.
 
 ## Contexto
 
@@ -38,8 +57,10 @@ resultado. Este ADR é esse registro, e também fixa as regras de cálculo que a
 
 ### 1. A regra
 
-O `model_version` servido é `age-band-sequence-0.1.0`. Para um procedimento X e uma coorte, cada Y
-vira uma regra X→Y com:
+O `model_version` que este ADR decidiu é `age-band-sequence-0.1.0`. O servido em 2026-11-05 é o
+`age-band-sequence-0.3.0`, pelo ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md),
+depois do `age-band-sequence-0.2.0` do ADR [0022](0022-lista-da-faixa-completada-pela-coorte-geral.md).
+Para um procedimento X e uma coorte, cada Y vira uma regra X→Y com:
 
 - **`confidence`** = `patients_count ÷ cohort_size`: das pacientes que fizeram X, a fração que fez Y
   depois, dentro do horizonte;
@@ -150,7 +171,10 @@ teto do que entrou no resultado, como na propensão. Pela regra do ADR
 
 ### 7. Métrica de aceite, baseline e gate
 
-Nenhum valor abaixo foi medido: são o corte que a avaliação vai ter de cumprir.
+Os valores abaixo são o corte que a avaliação tem de cumprir, escritos antes de qualquer medição, e
+nenhum resultado os muda (ADR [0006](0006-metrica-de-aceite-antes-do-treino.md)). O único resultado
+medido até aqui foi sobre dado de seed sintético, e está registrado no fim deste item, em "Resultado
+medido sobre seed sintético".
 
 - **Unidade de avaliação:** a paciente que, numa data de corte T, tem um último procedimento X
   concluído até T, e que concluiu algum procedimento em `(T, T + horizon_days]`. A pergunta é "o que
@@ -191,6 +215,76 @@ Nenhum valor abaixo foi medido: são o corte que a avaliação vai ter de cumpri
 
 Rodar essa avaliação sobre dados reais não faz parte da entrega das rotas. É condição para o painel
 exibir o card, e fica registrada aqui para que o corte não seja escolhido depois do resultado.
+
+#### Resultado medido sobre seed sintético
+
+**Medido sobre dado de seed sintético, não representa clínica real.** O número diz como o modelo e o
+baseline se saem numa massa com padrão conhecido, medidos pelo procedimento do ADR
+[0021](0021-contrato-das-unidades-de-avaliacao.md). Ele não aprova nem reprova o modelo para clínica
+nenhuma.
+
+- **Medição:** em 2026-11-04, pelo comando de `app/evaluation/` no commit `9d5fe63` deste serviço.
+- **Massa:** o `MlEvaluationHistorySeeder` do `luxclin-backend`, no commit `a95bbe6`, servido pela rota
+  de unidades do commit `d2951dc`. São três clínicas sintéticas: Alfa
+  (`555c7b6f-e56f-4e7e-a1ff-cae4422f371b`), Beta (`d76508da-ae0d-4144-bf0d-3516cdea13a2`) e Gama
+  (`24bc4513-c6a5-4cfa-854c-e57f1496f2e6`).
+- **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
+- **Identidade:** `model_version` `age-band-sequence-0.1.0`, `baseline_model_version`
+  `age-band-popularity-0.1.0`, `feature_version` `v2` e `feature_date` 2026-04-18.
+- **Volume:** 3 clínicas, das quais 2 avaliáveis e 1 sem avaliação, a Gama, com 18 unidades, abaixo
+  das 30. São 663 unidades no denominador, 0 excluídas por não terem último procedimento, e nenhuma
+  clínica suprimida ou sem unidade.
+
+| Clínica | Status | Unidades | hit@3 do modelo | hit@3 do baseline | Razão | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|---|
+| Alfa | `avaliavel` | 376 | 0,6436 (242/376) | 0,4601 (173/376) | 1,3988 | 84 / 53 |
+| Beta | `avaliavel` | 269 | 0,5799 (156/269) | 0,5204 (140/269) | 1,1143 | 79 / 52 |
+| Gama | `sem_avaliacao` | 18 | 0,0000 (0/18) | 0,6111 (11/18) | sem razão | 18 / 18 |
+
+**Gate: reprovado.** O p10 pelo nearest-rank, sobre n = 2 clínicas avaliáveis, é o ⌈0,1·n⌉-ésimo
+menor valor; como ⌈0,2⌉ = 1, é a menor razão: 1,1143, abaixo de 1,3. A Beta é a clínica abaixo do
+corte. Nenhuma clínica avaliável ficou abaixo do baseline.
+
+O que o número diz, e só sobre esta massa:
+
+- **Por que reprova.** Com duas clínicas avaliáveis, o p10 é a pior delas, que é a consequência
+  negativa que o ADR 0021 assume para dez clínicas ou menos. A Alfa passa sozinha, com 1,3988. Na
+  Beta o modelo supera o baseline, mas não pela margem do corte.
+- **O peso do recuo.** Das respostas do modelo, 84 de 376 na Alfa e 79 de 269 na Beta saíram com
+  `low_confidence`, servidas pelo geral da clínica, por recuo ou por falta de idade (item 5), e não
+  pela faixa da paciente.
+- **A Gama.** O modelo zera, com 0 de 18, e as 18 respostas saem com `low_confidence`, servidas
+  pelo geral da clínica. A leitura coerente com o item 2 é que nenhuma regra saiu do geral, seja
+  porque ele ficou abaixo do piso de robustez, seja porque, acima dele, nenhum par alcançou o suporte
+  mínimo. O relatório não diz qual dos dois foi. É o caso da clínica pequena das consequências. A
+  clínica é declarada sem avaliação e fica fora do gate, e o 11 de 18 do baseline não entra em
+  nenhuma razão.
+
+**Limitações.**
+
+- As do ADR 0021: o status e a exclusão dos atendimentos lidos no estado de hoje, não no de T, que
+  é viés de seleção; a regra da primeira X da coorte aplicada à última X da unidade; só entra quem
+  voltou no horizonte; um `feature_version` só por resposta, o da última linha escrita em T; e o
+  corte único, sem janela deslizante.
+- A massa é sintética e tem padrão plantado: cada procedimento tem um sucessor preferido, que muda a
+  partir dos 35 anos, e a paciente o segue em 60% das visitas. O resultado mede se a regra recupera
+  um sinal que foi posto ali, e não se esse sinal existe numa clínica.
+- O atendimento concluído sem procedimento não existe na massa, porque `appointments.procedure_id` é
+  `NOT NULL` no backend.
+- A T depende do dia em que o seeder rodou, que a fixa em hoje − 200 dias. Semeada em outro dia, a
+  massa dá outra T, e o número acima vale para a T registrada aqui.
+- A medição rodou sobre a massa e a rota dos commits `a95bbe6` e `d2951dc`, num backend com
+  mudanças locais não commitadas, entre elas uma no global scope de tenant dos models, a única delas
+  no caminho da feature store. As unidades por clínica (376, 269 e 18) batem exatamente com as que o
+  seeder anuncia, e essa é a evidência de que a mudança no scope não alterou o recorte por clínica.
+  Que ela não teve efeito é inferido da leitura do código, e não foi medido num backend limpo.
+- A medição sobre dado real continua pendente até haver produção com a janela do desfecho fechada, e
+  é ela, não esta, a condição do parágrafo acima para o painel exibir o card.
+
+**Reprodução.** O comando e a leitura da saída estão no
+[README](../../README.md#avaliação-offline-do-próximo-procedimento), seção "Avaliação offline do
+próximo procedimento". O roteiro da massa está no `luxclin-backend`, em
+`docs/arquitetura/16-feature-store-ml.md`, "Medição local com histórico sintético".
 
 ## Alternativas consideradas
 

@@ -227,3 +227,13 @@ def test_variavel_de_ambiente_para_faixas_etarias_reproduz_o_default_declarado(
     settings = Settings(_env_file=None)
 
     assert [band.label for band in settings.age_bands] == DEFAULT_AGE_BANDS.split(",")
+
+
+@pytest.mark.parametrize("valor_invalido", ["-0.1", "1.5"])
+def test_rejeita_traces_sample_rate_fora_do_intervalo(
+    monkeypatch: pytest.MonkeyPatch, valor_invalido: str
+) -> None:
+    monkeypatch.setenv("ML_TRACES_SAMPLE_RATE", valor_invalido)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

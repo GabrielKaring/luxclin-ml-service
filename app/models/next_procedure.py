@@ -12,9 +12,10 @@ MAX_HORIZON_DAYS = 3650
 class ProcedureTransition(ClinicalAgeRestriction):
     """Quantas pacientes da coorte fizeram Y depois de X, e em quantos dias, como a fonte conta.
 
-    `patients_count` é quem fez X e depois Y dentro do horizonte; `band_count`, quem da faixa fez Y
-    depois do primeiro atendimento, na mesma janela. Os dias são percentis do intervalo entre a
-    primeira X e a primeira Y seguinte.
+    A contagem anda por transições: um dia de atendimento da paciente e o seguinte, até o horizonte.
+    `patients_count` é quem teve X num dia e Y no dia de atendimento seguinte; `band_count`, quem
+    da coorte teve Y no dia seguinte a um dia qualquer. Os dias são percentis do intervalo entre os
+    dois dias, com um valor por paciente, o da transição X→Y mais recente dela.
     """
 
     procedure_id: str
@@ -116,10 +117,14 @@ class LastProcedure(BaseModel):
 
 
 class NextProcedureSuggestion(BaseModel):
-    """Um procedimento que a coorte costuma fazer depois do último da paciente, e quando."""
+    """Um procedimento que a coorte costuma fazer depois do último da paciente, e quando.
+
+    `age_band` é a faixa da coorte que sustenta a sugestão, e nulo quando ela vem do geral.
+    """
 
     procedure_id: str
     procedure_name: str
+    age_band: str | None
     confidence: float = Field(ge=0.0, le=1.0)
     lift: float | None = Field(ge=0.0)
     expected_from: date

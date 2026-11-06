@@ -1,7 +1,10 @@
+import contextlib
 import json
 import logging
 import sys
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import TextIO
 
 from app.core.config import Settings
 from app.core.request_context import RequestContextFilter
@@ -46,3 +49,19 @@ def configure_logging(settings: Settings) -> None:
         uvicorn_logger.handlers = []
         uvicorn_logger.propagate = True
         uvicorn_logger.setLevel(settings.log_level)
+
+
+@contextlib.contextmanager
+def logging_to(stream: TextIO, level: int) -> Iterator[None]:
+    """Manda os logs para o stream enquanto um comando roda e restaura o logger raiz depois."""
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonLogFormatter())
+    root = logging.getLogger()
+    previous_level = root.level
+    root.addHandler(handler)
+    root.setLevel(level)
+    try:
+        yield
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(previous_level)

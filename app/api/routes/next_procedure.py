@@ -3,12 +3,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.dependencies import get_feature_store_gateway
+from app.api.dependencies import get_feature_store_gateway, get_next_procedure_model
 from app.api.error_translation import translate_domain_errors
 from app.core.config import Settings, get_settings
 from app.core.security import require_service_token
 from app.core.tenancy import require_tenant_id
 from app.models.next_procedure import PatientNextProcedure, ProcedureRules
+from app.services.next_procedure_models import NextProcedureModel
 from app.services.next_procedure_service import (
     NextProcedureSource,
     PatientNextProcedureSource,
@@ -99,6 +100,7 @@ async def read_patient_next_procedure(
     tenant_id: Annotated[str, Depends(require_tenant_id)],
     source: Annotated[PatientNextProcedureSource, Depends(get_feature_store_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],
+    model: Annotated[NextProcedureModel, Depends(get_next_procedure_model)],
     feature_date: Annotated[
         date | None,
         Query(description="Data de corte do snapshot. Omitida, devolve o vigente."),
@@ -111,4 +113,5 @@ async def read_patient_next_procedure(
             tenant_id=tenant_id,
             client_id=client_id,
             feature_date=feature_date,
+            model=model,
         )

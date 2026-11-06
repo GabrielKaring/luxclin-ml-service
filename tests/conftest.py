@@ -43,7 +43,7 @@ CapturaDeLogger = Callable[..., tuple[logging.Logger, io.StringIO]]
 @pytest.fixture
 def fabrica_logger_json_capturado() -> Iterator[CapturaDeLogger]:
     """Fábrica de loggers isolados com formatação JSON, para inspecionar a saída em teste."""
-    loggers_criados: list[logging.Logger] = []
+    loggers_criados: list[tuple[logging.Logger, int]] = []
 
     def _fabrica(
         nome: str, *, com_filtro_de_contexto: bool = False
@@ -55,18 +55,19 @@ def fabrica_logger_json_capturado() -> Iterator[CapturaDeLogger]:
             handler.addFilter(RequestContextFilter())
 
         logger = logging.getLogger(nome)
+        loggers_criados.append((logger, logger.level))
         logger.setLevel(logging.INFO)
         logger.propagate = False
         logger.handlers = [handler]
-        loggers_criados.append(logger)
 
         return logger, stream
 
     yield _fabrica
 
-    for logger in loggers_criados:
+    for logger, nivel_original in reversed(loggers_criados):
         logger.handlers = []
         logger.propagate = True
+        logger.setLevel(nivel_original)
 
 
 @pytest.fixture
