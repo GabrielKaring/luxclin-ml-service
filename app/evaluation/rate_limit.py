@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date
-from typing import Protocol, TypeVar
+from typing import TypeVar
 
 from app.gateways.feature_store import FeatureStoreRateLimitedError
 from app.models.evaluation import EvaluationUnitsSnapshot
@@ -9,6 +9,7 @@ from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AgeBandPropensitySnapshot
 from app.services.next_procedure_evaluation import EvaluationSource
+from app.services.next_procedure_service import AggregateSource
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +38,6 @@ class RetryAfterAboveCeilingError(RuntimeError):
         self.ceiling_seconds = ceiling_seconds
 
 
-class EvaluationUnitsSource(Protocol):
-    """A fonte que só entrega as unidades de avaliação de uma clínica num corte."""
-
-    async def fetch_evaluation_units(
-        self, *, tenant_id: str, feature_date: date
-    ) -> EvaluationUnitsSnapshot: ...
-
-
 def rate_limit_failure_reason(
     exc: RateLimitRetriesExhaustedError | RetryAfterAboveCeilingError,
 ) -> str:
@@ -66,34 +59,52 @@ def rate_limit_failure_reason(
     )
 
 
-class RateLimitRetryingUnitsSource:
-    """Repete a busca de unidades que a feature store recusou pelo limite de taxa."""
+class RateLimitRetryingAggregateSource:
+    """Repete a busca de agregado que a feature store recusou pelo limite de taxa."""
 
-    def __init__(self, source: EvaluationUnitsSource, *, max_retries: int, sleep: Sleep) -> None:
-        self._source = source
+    def __init__(self, source: AggregateSource, *, max_retries: int, sleep: Sleep) -> None:
+        self._aggregate_source = source
         self._max_retries = max_retries
         self._sleep = sleep
 
-    async def fetch_evaluation_units(
-        self, *, tenant_id: str, feature_date: date
-    ) -> EvaluationUnitsSnapshot:
-        return await _retrying(
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        return await self._retrying(
             tenant_id,
-            lambda: self._source.fetch_evaluation_units(
-                tenant_id=tenant_id, feature_date=feature_date
+            lambda: self._aggregate_source.fetch_procedure_sequences(
+                tenant_id=tenant_id,
+                procedure_id=procedure_id,
+                age_band=age_band,
+                feature_date=feature_date,
             ),
-            max_retries=self._max_retries,
-            sleep=self._sleep,
         )
 
+    async def fetch_age_band_propensity(
+        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot | None:
+        return await self._retrying(
+            tenant_id,
+            lambda: self._aggregate_source.fetch_age_band_propensity(
+                tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
+            ),
+        )
 
-class RateLimitRetryingSource:
+    async def _retrying(self, tenant_id: str, call: Callable[[], Awaitable[_ResultT]]) -> _ResultT:
+        return await _retrying(tenant_id, call, max_retries=self._max_retries, sleep=self._sleep)
+
+
+class RateLimitRetryingSource(RateLimitRetryingAggregateSource):
     """Repete a chamada que a feature store recusou pelo limite de taxa, depois do Retry-After."""
 
     def __init__(self, source: EvaluationSource, *, max_retries: int, sleep: Sleep) -> None:
+        super().__init__(source, max_retries=max_retries, sleep=sleep)
         self._source = source
-        self._max_retries = max_retries
-        self._sleep = sleep
 
     async def fetch_evaluation_units(
         self, *, tenant_id: str, feature_date: date
@@ -114,37 +125,6 @@ class RateLimitRetryingSource:
                 tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
             ),
         )
-
-    async def fetch_procedure_sequences(
-        self,
-        *,
-        tenant_id: str,
-        procedure_id: str,
-        age_band: str | None,
-        feature_date: date | None,
-    ) -> ProcedureSequenceSnapshot | None:
-        return await self._retrying(
-            tenant_id,
-            lambda: self._source.fetch_procedure_sequences(
-                tenant_id=tenant_id,
-                procedure_id=procedure_id,
-                age_band=age_band,
-                feature_date=feature_date,
-            ),
-        )
-
-    async def fetch_age_band_propensity(
-        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
-    ) -> AgeBandPropensitySnapshot | None:
-        return await self._retrying(
-            tenant_id,
-            lambda: self._source.fetch_age_band_propensity(
-                tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
-            ),
-        )
-
-    async def _retrying(self, tenant_id: str, call: Callable[[], Awaitable[_ResultT]]) -> _ResultT:
-        return await _retrying(tenant_id, call, max_retries=self._max_retries, sleep=self._sleep)
 
 
 async def _retrying(

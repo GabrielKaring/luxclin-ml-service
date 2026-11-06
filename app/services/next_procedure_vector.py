@@ -1,25 +1,58 @@
 """O vetor do modelo treinado do próximo procedimento, o mesmo no treino e na inferência.
 
 A montagem fica fora do pacote de treino para que a rota a use sem carregar o treino (ADR 0025,
-item 3; ADR 0003).
+item 3 emendado; ADR 0003).
 """
 
-import math
 from collections.abc import Sequence
 
 from app.core.config import DEFAULT_AGE_BANDS, parse_age_bands
 from app.models.features import FeatureValues
 from app.models.propensity import AgeBand
 from app.services.cohort import AGE_FEATURE, band_containing
-from app.services.next_procedure_service import (
-    ProcedureHistory,
-    count_of,
-    days_since_of,
-    last_procedure_of,
-)
+from app.services.next_procedure_service import last_procedure_of
 
-VOLUME_FEATURES = ("appointments_count_lifetime", "distinct_procedures_lifetime")
 _DEFAULT_AGE_BANDS = tuple(parse_age_bands(DEFAULT_AGE_BANDS))
+_NO_AGE_BAND = "none"
+
+
+def feature_column_names(catalog: Sequence[str], *, age_bands: Sequence[AgeBand]) -> list[str]:
+    """Os nomes das colunas na ordem do `feature_vector`.
+
+    A faixa etária em one-hot com "sem idade" no fim, o último procedimento em one-hot e a
+    interação de cada faixa com cada último procedimento.
+    """
+    bands = [f"age_band={band.label}" for band in age_bands] + [f"age_band={_NO_AGE_BAND}"]
+    last = [f"last_procedure={procedure_id}" for procedure_id in catalog]
+    interaction = [f"{band}&{procedure}" for band in bands for procedure in last]
+    return bands + last + interaction
+
+
+def feature_vector(
+    age_band: str | None,
+    last_procedure_id: str | None,
+    catalog: Sequence[str],
+    *,
+    age_bands: Sequence[AgeBand],
+) -> list[float]:
+    """O vetor de uma faixa e de um último procedimento, nas colunas de `feature_column_names`.
+
+    No treino, a faixa e o último vêm da transição; na inferência, do snapshot. Faixa nula é "sem
+    idade", e último procedimento fora do catálogo deixa zeradas as colunas dele e as da interação.
+    """
+    band_columns = [float(age_band == candidate.label) for candidate in age_bands]
+    band_columns.append(float(age_band is None))
+    last_columns = [float(last_procedure_id == procedure_id) for procedure_id in catalog]
+    interaction = [
+        band_column * last_column for band_column in band_columns for last_column in last_columns
+    ]
+    return band_columns + last_columns + interaction
+
+
+def age_band_of(values: FeatureValues, age_bands: Sequence[AgeBand]) -> str | None:
+    """O rótulo da faixa que a idade do snapshot casa, ou nulo quando não casa nenhuma."""
+    band = band_containing(values.get(AGE_FEATURE), list(age_bands))
+    return band.label if band is not None else None
 
 
 def build_feature_vector(
@@ -28,48 +61,15 @@ def build_feature_vector(
     *,
     age_bands: Sequence[AgeBand] = _DEFAULT_AGE_BANDS,
 ) -> list[float]:
-    """Monta o vetor pela lista fechada de chaves, na ordem das colunas que o catálogo fixa.
+    """O vetor do snapshot: a faixa da idade e o último procedimento pela regra da rota.
 
-    As colunas são: a faixa etária em one-hot com "sem idade" no fim; o último procedimento em
-    one-hot; a interação da faixa com o último procedimento; por procedimento, a contagem, o
-    `log1p` dos dias desde a última vez e o indicador de nunca feito; e os volumes de atendimento.
-    Chave fora da lista é ignorada, e procedimento fora do catálogo não tem coluna.
+    Do snapshot só se leem a idade e as chaves que escolhem o último procedimento; qualquer outra
+    chave é ignorada.
     """
-    return feature_vector_with_last(
-        values, catalog, age_bands=age_bands, last=last_procedure_of(values)
+    last = last_procedure_of(values)
+    return feature_vector(
+        age_band_of(values, age_bands),
+        last.procedure_id if last is not None else None,
+        catalog,
+        age_bands=age_bands,
     )
-
-
-def feature_vector_with_last(
-    values: FeatureValues,
-    catalog: Sequence[str],
-    *,
-    age_bands: Sequence[AgeBand],
-    last: ProcedureHistory | None,
-) -> list[float]:
-    """O vetor com o último procedimento já escolhido, para não escolhê-lo duas vezes."""
-    band = band_containing(values.get(AGE_FEATURE), list(age_bands))
-    band_columns = [
-        float(band is not None and band.label == candidate.label) for candidate in age_bands
-    ]
-    band_columns.append(float(band is None))
-    last_columns = [
-        float(last is not None and last.procedure_id == procedure_id) for procedure_id in catalog
-    ]
-    interaction = [
-        band_column * last_column for band_column in band_columns for last_column in last_columns
-    ]
-    history: list[float] = []
-    for procedure_id in catalog:
-        days_since = days_since_of(values, procedure_id)
-        history += [
-            count_of(values, procedure_id),
-            math.log1p(days_since) if days_since is not None else 0.0,
-            float(days_since is None),
-        ]
-    volumes = [_finite_or_zero(values.get(feature)) for feature in VOLUME_FEATURES]
-    return band_columns + last_columns + interaction + history + volumes
-
-
-def _finite_or_zero(value: float | None) -> float:
-    return value if value is not None and math.isfinite(value) else 0.0

@@ -98,6 +98,10 @@ class EvaluationAbortedError(RuntimeError):
     """A avaliação parou numa clínica, e nenhum resultado parcial sai."""
 
 
+class TrainedAfterFeatureDateError(RuntimeError):
+    """O artefato de uma clínica avaliada foi treinado em data posterior a T."""
+
+
 @dataclass(frozen=True)
 class EvaluationArgs:
     feature_date: date
@@ -253,12 +257,12 @@ def run(
     with logging_to(err, logging.INFO if args.verbose else logging.WARNING):
         resolved = settings if settings is not None else get_settings()
         try:
-            selection = ModelSelection(
-                names=args.models, trained=_load_trained(resolved, args.model_dir)
-            )
-        except InconsistentArtifactError as exc:
+            trained = _load_trained(resolved, args.model_dir)
+            _reject_trained_after(trained, args.tenant_ids, args.feature_date)
+        except (InconsistentArtifactError, TrainedAfterFeatureDateError) as exc:
             err.write(f"Artefatos recusados em --model-dir: {exc}\n")
             return EXIT_USAGE
+        selection = ModelSelection(names=args.models, trained=trained)
         log_feature_store_token_status(resolved)
         try:
             clinics = asyncio.run(_evaluate(source_factory, resolved, args, selection, sleep))
@@ -298,6 +302,23 @@ def _load_trained(settings: Settings, model_dir: Path | None) -> NextProcedureMo
             RULE_MODEL_NAME,
         )
     return trained
+
+
+def _reject_trained_after(
+    trained: NextProcedureModels, tenant_ids: list[str], feature_date: date
+) -> None:
+    """Medir em T um modelo que aprendeu de transições depois de T seria medir com vazamento."""
+    late = [
+        tenant_id
+        for tenant_id in tenant_ids
+        if (model := trained.trained.get(tenant_id)) is not None
+        and model.feature_date > feature_date
+    ]
+    if late:
+        raise TrainedAfterFeatureDateError(
+            f"artefato treinado em data posterior a {feature_date.isoformat()} nas clínicas "
+            f"{', '.join(late)}."
+        )
 
 
 def render_report(

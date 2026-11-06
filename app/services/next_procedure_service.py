@@ -17,7 +17,12 @@ from app.models.next_procedure import (
     ProcedureTransition,
     WindowStatus,
 )
-from app.models.propensity import MAX_PLAUSIBLE_AGE, AgeBand, PropensityEvidence
+from app.models.propensity import (
+    MAX_PLAUSIBLE_AGE,
+    AgeBand,
+    AgeBandPropensitySnapshot,
+    PropensityEvidence,
+)
 from app.services.cohort import (
     age_of,
     band_containing,
@@ -45,8 +50,6 @@ SEQUENCES_FEATURE_VERSION = "v3"
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
-_PROCEDURE_KEY = re.compile(rf"procedure_({_UUID})_(?:days_since_last|count_lifetime)")
-_DAYS_SINCE_LAST_KEY_OF = "procedure_{}_days_since_last"
 _COUNT_KEY = "procedure_{}_count_lifetime"
 _MAX_PLAUSIBLE_DAYS_SINCE = MAX_PLAUSIBLE_AGE * 366
 _FULL_LIST_LENGTH = 3
@@ -67,6 +70,14 @@ class NextProcedureSource(Protocol):
         age_band: str | None,
         feature_date: date | None,
     ) -> ProcedureSequenceSnapshot | None: ...
+
+
+class AggregateSource(NextProcedureSource, Protocol):
+    """Só os agregados da clínica: os procedimentos da propensão e as sequências de cada um."""
+
+    async def fetch_age_band_propensity(
+        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot | None: ...
 
 
 class PatientNextProcedureSource(NextProcedureSource, FeatureSource, Protocol):
@@ -317,17 +328,6 @@ def last_procedure_of(values: FeatureValues) -> ProcedureHistory | None:
         key=lambda item: (item.raw_days_since, -item.count, item.procedure_id),
         default=None,
     )
-
-
-def procedure_ids_in(values: FeatureValues) -> set[str]:
-    """Os procedimentos que têm chave de histórico no snapshot, com valor ou sem."""
-    return {match[1] for key in values if (match := _PROCEDURE_KEY.fullmatch(key)) is not None}
-
-
-def days_since_of(values: FeatureValues, procedure_id: str) -> float | None:
-    """Os dias desde a última vez do procedimento; nunca feito ou corrompido é ausente."""
-    value = values.get(_DAYS_SINCE_LAST_KEY_OF.format(procedure_id))
-    return value if value is not None and is_plausible_days_since(value) else None
 
 
 def count_of(values: FeatureValues, procedure_id: str) -> float:

@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from pathlib import Path
 
 from app.services.next_procedure_evaluation import evaluate_rule_parity
@@ -12,9 +13,11 @@ from tests.test_evaluation_model_selection import (
 )
 from tests.test_next_procedure_evaluation import (
     CLINICA_A,
+    CLINICA_B,
     NENHUM,
     POP,
     SEQ,
+    T,
     avaliar,
     clinica_avaliavel,
     fonte_com,
@@ -114,3 +117,21 @@ def test_nao_perder_para_a_v0_3_aprova_com_o_p10_exatamente_no_corte_de_097() ->
     assert resultado.p10 == ACERTOS_IGUAIS_A_97_POR_CENTO_DA_REGRA
     assert resultado.status == "aprovado"
     assert resultado.below_threshold == []
+
+
+def test_artefato_treinado_depois_de_t_de_clinica_fora_da_avaliacao_nao_impede_medir_as_avaliadas(
+    tmp_path: Path,
+) -> None:
+    gravar_artefato(tmp_path, CLINICA_A, ORDEM_DO_TREINADO)
+    gravar_artefato(
+        tmp_path, CLINICA_B, list(reversed(ORDEM_DO_TREINADO)), feature_date=T + timedelta(days=1)
+    )
+    fonte = fonte_com({CLINICA_A: lote([unidade([NENHUM]) for _ in range(30)])})
+
+    codigo, saida, _ = executar(
+        fonte, *argumentos(CLINICA_A), "--model", "trained", "--model-dir", str(tmp_path)
+    )
+
+    assert codigo == 0
+    assert "Avaliação offline" in saida
+    assert CLINICA_B not in saida

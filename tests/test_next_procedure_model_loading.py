@@ -27,6 +27,13 @@ def manifest_ilegivel(diretorio: Path, fora: Path) -> dict[str, str]:
     return {}
 
 
+def feature_date_ilegivel_no_manifest(diretorio: Path, fora: Path) -> dict[str, str]:
+    manifest = manifest_de(diretorio, CLINICA_A)
+    manifest["feature_date"] = "18/04/2026"
+    (diretorio / CLINICA_A / "manifest.json").write_text(json.dumps(manifest))
+    return {}
+
+
 def joblib_ausente(diretorio: Path, fora: Path) -> dict[str, str]:
     (diretorio / CLINICA_A / "model.joblib").unlink()
     return {}
@@ -135,6 +142,7 @@ def subir_com_trained(
     "alteracao",
     [
         manifest_ilegivel,
+        feature_date_ilegivel_no_manifest,
         joblib_ausente,
         classes_em_outra_ordem_no_manifest,
         faixas_etarias_diferentes_das_do_treino,
@@ -149,6 +157,7 @@ def subir_com_trained(
     ],
     ids=[
         "manifest_ilegivel",
+        "feature_date_do_treino_ilegivel_no_manifest",
         "joblib_ausente_com_manifest_presente",
         "classes_do_estimador_diferentes_das_do_manifest",
         "colunas_do_vetor_das_faixas_configuradas_diferentes_das_do_treino",

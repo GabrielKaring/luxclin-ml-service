@@ -40,7 +40,12 @@ from app.services.next_procedure_service import (
     rule_suggestions,
     suggestion_for,
 )
-from app.services.next_procedure_vector import build_feature_vector, feature_vector_with_last
+from app.services.next_procedure_vector import (
+    age_band_of,
+    build_feature_vector,
+    feature_column_names,
+    feature_vector,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +120,7 @@ class TrainedModel:
     model_version: str
     model_sha256: str
     feature_version: str
+    feature_date: date
     catalog: tuple[str, ...]
     classes: tuple[str, ...]
     training_units: int
@@ -144,7 +150,9 @@ class TrainedModel:
     ) -> list[tuple[str, float]]:
         """A ordem do modelo com o último procedimento `last`, antes do filtro do par."""
         return self._ranked(
-            feature_vector_with_last(values, self.catalog, age_bands=age_bands, last=last)
+            feature_vector(
+                age_band_of(values, age_bands), last.procedure_id, self.catalog, age_bands=age_bands
+            )
         )
 
     def _ranked(self, vector: list[float]) -> list[tuple[str, float]]:
@@ -390,7 +398,6 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
     if settings.next_procedure_served_model == "rule":
         return RULE_ONLY
     from app.training.artifact import MANIFEST_FILENAME, MODEL_FILENAME, model_version_for
-    from app.training.train import feature_columns
 
     root = settings.next_procedure_model_dir.resolve()
     if not root.is_dir():
@@ -406,13 +413,12 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
             raise InconsistentArtifactError("Artefato em diretório que não é de uma clínica.")
         tenant_root = directory.resolve()
         manifest = _read_manifest(_inside(tenant_root, manifest_path), tenant_id)
+        feature_date = _feature_date_of(manifest, tenant_id)
         if manifest["model_version"] != model_version_for(manifest["model_sha256"]):
             raise InconsistentArtifactError(
                 f"model_version do artefato de {tenant_id} não corresponde ao desenho e ao sha256."
             )
-        expected_columns = [
-            column.name for column in feature_columns(manifest["catalog"], settings.age_bands)
-        ]
+        expected_columns = feature_column_names(manifest["catalog"], age_bands=settings.age_bands)
         if manifest["feature_columns"] != expected_columns:
             raise InconsistentArtifactError(
                 f"Colunas do modelo de {tenant_id} divergem das faixas configuradas."
@@ -422,6 +428,7 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
             model_version=manifest["model_version"],
             model_sha256=manifest["model_sha256"],
             feature_version=manifest["feature_version"],
+            feature_date=feature_date,
             catalog=tuple(manifest["catalog"]),
             classes=tuple(manifest["classes"]),
             training_units=manifest["training_units"],
@@ -431,10 +438,11 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
     for tenant_id, model in trained.items():
         logger.info(
             "Modelo do próximo procedimento carregado: tenant_id=%s model_version=%s "
-            "model_sha256=%s.",
+            "model_sha256=%s feature_date=%s.",
             tenant_id,
             model.model_version,
             model.model_sha256,
+            model.feature_date.isoformat(),
         )
     logger.info("Modelos do próximo procedimento carregados: clinicas=%d.", len(trained))
     return NextProcedureModels(trained=MappingProxyType(trained))
@@ -452,6 +460,7 @@ _MANIFEST_FIELDS: dict[str, type] = {
     "model_version": str,
     "model_sha256": str,
     "feature_version": str,
+    "feature_date": str,
     "catalog": list,
     "classes": list,
     "feature_columns": list,
@@ -475,6 +484,14 @@ def _read_manifest(path: Path, tenant_id: str) -> dict[str, Any]:
     ):
         raise InconsistentArtifactError(f"Manifest incompleto no artefato de {tenant_id}.")
     return manifest
+
+
+def _feature_date_of(manifest: dict[str, Any], tenant_id: str) -> date:
+    """A data de referência do treino, que a avaliação confere contra o T dela."""
+    try:
+        return date.fromisoformat(manifest["feature_date"])
+    except ValueError as exc:
+        raise InconsistentArtifactError(f"Manifest incompleto no artefato de {tenant_id}.") from exc
 
 
 def _load_estimator(path: Path, tenant_id: str, manifest: dict[str, Any]) -> Any:

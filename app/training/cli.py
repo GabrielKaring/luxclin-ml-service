@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import TextIO
 
@@ -18,7 +18,7 @@ from app.core.logging import logging_to
 from app.evaluation.rate_limit import (
     DEFAULT_MAX_RATE_LIMIT_RETRIES,
     RateLimitRetriesExhaustedError,
-    RateLimitRetryingUnitsSource,
+    RateLimitRetryingAggregateSource,
     RetryAfterAboveCeilingError,
     Sleep,
     rate_limit_failure_reason,
@@ -29,39 +29,29 @@ from app.gateways.feature_store import (
     is_safe_identifier,
     log_feature_store_token_status,
 )
-from app.services.next_procedure_evaluation import EvaluationIdentityMismatchError
+from app.services.cohort import AggregateIdentityMismatchError
+from app.services.next_procedure_service import AggregateSource
 from app.training import (
     EXIT_ABORTED,
     EXIT_BELOW_MINIMUM_UNITS,
     EXIT_IDENTITY_MISMATCH,
-    EXIT_LEAKAGE,
-    EXIT_NO_TRAINING_UNITS,
     EXIT_NOT_CONVERGED,
     EXIT_OK,
     EXIT_SINGLE_CLASS,
     EXIT_USAGE,
 )
 from app.training.artifact import write_artifact
-from app.training.dataset import (
-    NoTrainingUnitsError,
-    TrainingLeakageError,
-    TrainingSource,
-    build_training_set,
-)
+from app.training.dataset import build_training_set
 from app.training.train import (
-    ALGORITHMS,
-    Algorithm,
     BelowMinimumUnitsError,
     SingleClassError,
     TrainingDidNotConvergeError,
     fit_model,
 )
 
-OUTCOME_HORIZON_DAYS = 180
-TRAINING_CUTOFF_OFFSETS_DAYS = (180, 210, 240, 270)
 MAX_SEED = 2**32 - 1
 
-SourceFactory = Callable[[Settings], AbstractAsyncContextManager[TrainingSource]]
+SourceFactory = Callable[[Settings], AbstractAsyncContextManager[AggregateSource]]
 
 logger = logging.getLogger(__name__)
 
@@ -77,19 +67,21 @@ _CLINIC_FAILURES: tuple[tuple[type[Exception], int, str], ...] = (
         "o diretório de saída da clínica já existe, e o treino não sobrescreve artefato; "
         "use um --out limpo",
     ),
-    (TrainingLeakageError, EXIT_LEAKAGE, "corte de treino com desfecho depois da avaliação"),
     (
-        EvaluationIdentityMismatchError,
+        AggregateIdentityMismatchError,
         EXIT_IDENTITY_MISMATCH,
-        "a fonte devolveu unidades que não correspondem ao pedido",
+        "a fonte devolveu agregado que não corresponde ao pedido",
     ),
-    (NoTrainingUnitsError, EXIT_NO_TRAINING_UNITS, "nenhum corte de treino trouxe unidade"),
-    (BelowMinimumUnitsError, EXIT_BELOW_MINIMUM_UNITS, "unidades de treino abaixo do piso"),
+    (
+        BelowMinimumUnitsError,
+        EXIT_BELOW_MINIMUM_UNITS,
+        "soma dos pesos das transições de treino abaixo do piso",
+    ),
     (SingleClassError, EXIT_SINGLE_CLASS, "todas as linhas de treino têm o mesmo rótulo"),
     (TrainingDidNotConvergeError, EXIT_NOT_CONVERGED, "o ajuste do modelo não convergiu"),
     (RateLimitRetriesExhaustedError, EXIT_ABORTED, "limite de taxa da feature store"),
     (RetryAfterAboveCeilingError, EXIT_ABORTED, "limite de taxa da feature store"),
-    (FeatureStoreError, EXIT_ABORTED, "a feature store falhou ao entregar as unidades"),
+    (FeatureStoreError, EXIT_ABORTED, "a feature store falhou ao entregar os agregados"),
     (OSError, EXIT_ABORTED, "a gravação do artefato falhou"),
 )
 
@@ -97,8 +89,7 @@ _CLINIC_FAILURES: tuple[tuple[type[Exception], int, str], ...] = (
 @dataclass(frozen=True)
 class TrainingArgs:
     tenant_ids: list[str]
-    evaluation_cutoff: date
-    algorithm: Algorithm
+    feature_date: date
     seed: int
     out: Path
     rate_limit_retries: int
@@ -111,19 +102,14 @@ class ClinicFailure:
     reason: str
 
 
-def training_cutoffs(evaluation_cutoff: date) -> list[date]:
-    """Os cortes de treino fixos, relativos à data de avaliação T (ADR 0025, item 1)."""
-    return [evaluation_cutoff - timedelta(days=days) for days in TRAINING_CUTOFF_OFFSETS_DAYS]
-
-
 def parse_args(argv: Sequence[str]) -> TrainingArgs:
-    """Lê as clínicas, T, o algoritmo, a semente, o diretório de saída e as novas tentativas."""
+    """Lê as clínicas, a data de referência, a semente, o diretório e as novas tentativas."""
     parser = argparse.ArgumentParser(
         prog="python -m app.training",
         description=(
-            "Treina o modelo do próximo procedimento de cada clínica nos cortes T-180, T-210, "
-            "T-240 e T-270 e grava o model.joblib e o manifest.json em DIR/<tenant_id>/, que não "
-            "pode existir antes."
+            "Treina o modelo do próximo procedimento de cada clínica nas transições do agregado "
+            "procedure-sequences na data de referência e grava o model.joblib e o manifest.json "
+            "em DIR/<tenant_id>/, que não pode existir antes."
         ),
     )
     parser.add_argument(
@@ -136,13 +122,12 @@ def parse_args(argv: Sequence[str]) -> TrainingArgs:
         help="clínica treinada; repita a opção para cada clínica",
     )
     parser.add_argument(
-        "--evaluation-cutoff",
+        "--feature-date",
         required=True,
         type=iso_date,
         metavar="AAAA-MM-DD",
-        help="data de avaliação T, da qual saem os cortes de treino",
+        help="data de referência do treino: a feature_date dos agregados lidos, T na medição",
     )
-    parser.add_argument("--algorithm", required=True, choices=ALGORITHMS)
     parser.add_argument(
         "--seed",
         required=True,
@@ -171,8 +156,7 @@ def parse_args(argv: Sequence[str]) -> TrainingArgs:
     namespace = parser.parse_args(list(argv))
     return TrainingArgs(
         tenant_ids=list(dict.fromkeys(namespace.tenant_ids)),
-        evaluation_cutoff=namespace.evaluation_cutoff,
-        algorithm=namespace.algorithm,
+        feature_date=namespace.feature_date,
         seed=namespace.seed,
         out=namespace.out,
         rate_limit_retries=namespace.rate_limit_retries,
@@ -217,7 +201,7 @@ async def _train_clinics(
 ) -> list[ClinicFailure]:
     failures: list[ClinicFailure] = []
     async with source_factory(settings) as source:
-        retrying = RateLimitRetryingUnitsSource(
+        retrying = RateLimitRetryingAggregateSource(
             source, max_retries=args.rate_limit_retries, sleep=sleep
         )
         for tenant_id in args.tenant_ids:
@@ -231,42 +215,26 @@ async def _train_clinics(
 
 
 async def _train_clinic(
-    source: TrainingSource, settings: Settings, args: TrainingArgs, tenant_id: str
+    source: AggregateSource, settings: Settings, args: TrainingArgs, tenant_id: str
 ) -> str:
     directory = args.out / tenant_id
     if directory.exists():
         raise OutputDirectoryTakenError
-    cutoffs = training_cutoffs(args.evaluation_cutoff)
     training_set = await build_training_set(
-        source,
-        settings,
-        tenant_id=tenant_id,
-        evaluation_cutoff=args.evaluation_cutoff,
-        cutoffs=cutoffs,
-        horizon_days=OUTCOME_HORIZON_DAYS,
+        source, settings, tenant_id=tenant_id, feature_date=args.feature_date
     )
-    fitted = fit_model(
-        training_set, algorithm=args.algorithm, seed=args.seed, age_bands=settings.age_bands
-    )
-    manifest = write_artifact(
-        directory,
-        fitted,
-        training_set,
-        algorithm=args.algorithm,
-        seed=args.seed,
-        evaluation_cutoff=args.evaluation_cutoff,
-        requested_cutoffs=cutoffs,
-    )
+    fitted = fit_model(training_set, seed=args.seed, age_bands=settings.age_bands)
+    manifest = write_artifact(directory, fitted, training_set, seed=args.seed)
     logger.info(
         "Artefato de treino gravado: tenant_id=%s model_version=%s model_sha256=%s "
-        "feature_version=%s unidades=%d linhas=%d cortes_usados=%s.",
+        "feature_version=%s feature_date=%s soma_dos_pesos=%d transicoes=%d.",
         tenant_id,
         manifest["model_version"],
         manifest["model_sha256"],
         manifest["feature_version"],
+        manifest["feature_date"],
         manifest["training_units"],
-        manifest["training_rows"],
-        ",".join(manifest["used_cutoffs"]),
+        manifest["training_transitions"],
     )
     return str(manifest["model_version"])
 

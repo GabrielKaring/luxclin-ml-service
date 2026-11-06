@@ -1,4 +1,4 @@
-"""O treino do próximo procedimento: um artefato por clínica, nos cortes do ADR 0025.
+"""O treino do próximo procedimento: um artefato por clínica, nas transições do ADR 0025.
 
 O pacote expõe o comando e os códigos de saída sem carregar o scikit-learn; o corpo do comando
 fica em `app.training.cli` e só é importado quando o comando roda.
@@ -16,9 +16,7 @@ if TYPE_CHECKING:
 EXIT_OK = 0
 EXIT_ABORTED = 1
 EXIT_USAGE = 2
-EXIT_LEAKAGE = 3
 EXIT_IDENTITY_MISMATCH = 4
-EXIT_NO_TRAINING_UNITS = 5
 EXIT_BELOW_MINIMUM_UNITS = 6
 EXIT_NOT_CONVERGED = 7
 EXIT_SINGLE_CLASS = 8

@@ -8,14 +8,13 @@ import contextlib
 import hashlib
 import json
 import os
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import joblib
 
 from app.training.dataset import TrainingSet
-from app.training.train import HYPERPARAMETERS, Algorithm, FittedModel
+from app.training.train import ALGORITHM, HYPERPARAMETERS, FittedModel
 
 MODEL_DESIGN_VERSION = "trained-next-procedure-0.4.0"
 MODEL_FILENAME = "model.joblib"
@@ -35,10 +34,7 @@ def write_artifact(
     fitted: FittedModel,
     training_set: TrainingSet,
     *,
-    algorithm: Algorithm,
     seed: int,
-    evaluation_cutoff: date,
-    requested_cutoffs: list[date],
 ) -> dict[str, Any]:
     """Grava o modelo, calcula o sha256 do arquivo gravado e grava o manifest que o descreve.
 
@@ -54,15 +50,7 @@ def write_artifact(
     try:
         joblib.dump(fitted.estimator, _partial(model_path))
         model_sha256 = hashlib.sha256(_partial(model_path).read_bytes()).hexdigest()
-        manifest = _manifest(
-            fitted,
-            training_set,
-            algorithm=algorithm,
-            seed=seed,
-            evaluation_cutoff=evaluation_cutoff,
-            requested_cutoffs=requested_cutoffs,
-            model_sha256=model_sha256,
-        )
+        manifest = _manifest(fitted, training_set, seed=seed, model_sha256=model_sha256)
         _partial(manifest_path).write_text(
             json.dumps(manifest, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True)
             + "\n",
@@ -88,24 +76,17 @@ def _manifest(
     fitted: FittedModel,
     training_set: TrainingSet,
     *,
-    algorithm: Algorithm,
     seed: int,
-    evaluation_cutoff: date,
-    requested_cutoffs: list[date],
     model_sha256: str,
 ) -> dict[str, Any]:
     return {
         "model_version": model_version_for(model_sha256),
-        "algorithm": algorithm,
-        "hyperparameters": HYPERPARAMETERS[algorithm],
+        "algorithm": ALGORITHM,
+        "hyperparameters": dict(HYPERPARAMETERS),
         "seed": seed,
-        "evaluation_cutoff": evaluation_cutoff.isoformat(),
-        "requested_cutoffs": _iso(requested_cutoffs),
-        "used_cutoffs": _iso(training_set.used_cutoffs),
-        "suppressed_cutoffs": _iso(training_set.suppressed_cutoffs),
-        "missing_cutoffs": _iso(training_set.missing_cutoffs),
+        "feature_date": training_set.feature_date.isoformat(),
         "training_units": fitted.training_units,
-        "training_rows": len(training_set.rows),
+        "training_transitions": len(training_set.rows),
         "training_set_sha256": training_set.sha256,
         "catalog": training_set.catalog,
         "feature_columns": fitted.feature_columns,
@@ -118,7 +99,3 @@ def _manifest(
 
 def _partial(path: Path) -> Path:
     return path.with_name(path.name + _PARTIAL_SUFFIX)
-
-
-def _iso(cutoffs: list[date]) -> list[str]:
-    return [cutoff.isoformat() for cutoff in sorted(cutoffs)]

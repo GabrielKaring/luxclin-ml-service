@@ -1,225 +1,209 @@
-"""O conjunto de treino do próximo procedimento de uma clínica, extraído de cortes anteriores a T.
+"""O conjunto de treino do próximo procedimento de uma clínica, nas transições da data pedida.
 
-Cada unidade da rota de avaliação num corte de treino é um exemplo: o snapshot dela no corte vira
-o vetor, e os procedimentos do primeiro dia de retorno viram os rótulos (ADR 0025, itens 1 a 3).
+Cada transição (faixa, último X → próximo Y) do agregado `procedure-sequences` da clínica é um
+exemplo, com peso `patients_count` (ADR 0025, itens 1 a 3 emendados).
 """
 
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import Protocol
+from datetime import date
 
 from app.core.config import Settings
-from app.gateways.feature_store import FeatureDateNotMaterializedError
-from app.models.evaluation import EvaluationUnit, EvaluationUnitsSnapshot
-from app.services.cohort import AGE_FEATURE, is_below_minimum_age
-from app.services.next_procedure_evaluation import (
-    EvaluationIdentityMismatchError,
-    require_matching_units,
-)
-from app.services.next_procedure_service import (
-    ProcedureHistory,
-    last_procedure_of,
-    procedure_ids_in,
-)
-from app.services.next_procedure_vector import VOLUME_FEATURES as VOLUME_FEATURES
-from app.services.next_procedure_vector import build_feature_vector as build_feature_vector
-from app.services.next_procedure_vector import feature_vector_with_last
+from app.models.next_procedure import ProcedureSequenceSnapshot
+from app.models.propensity import AgeBandPropensitySnapshot
+from app.services.cohort import reject_diverged_aggregate
+from app.services.next_procedure_service import SEQUENCES_FEATURE_VERSION, AggregateSource
+from app.services.next_procedure_vector import feature_vector
 
 logger = logging.getLogger(__name__)
 
 
-class TrainingLeakageError(ValueError):
-    """Um corte de treino teria desfecho depois da data de avaliação."""
-
-
-class NoTrainingUnitsError(RuntimeError):
-    """Nenhum corte de treino trouxe unidade que a rota serviria."""
-
-
-class TrainingSource(Protocol):
-    """O que o treino precisa da fonte: as unidades de uma clínica num corte."""
-
-    async def fetch_evaluation_units(
-        self, *, tenant_id: str, feature_date: date
-    ) -> EvaluationUnitsSnapshot: ...
+@dataclass(frozen=True, order=True)
+class _Transition:
+    age_band: str
+    last_procedure_id: str
+    next_procedure_id: str
+    patients_count: int
 
 
 @dataclass(frozen=True)
 class TrainingSet:
-    """As linhas de treino de uma clínica, em ordem canônica, e o que aconteceu com cada corte.
+    """As linhas de treino de uma clínica, uma por transição, em ordem canônica.
 
-    `rows`, `labels` e `weights` são paralelas: uma linha por procedimento do dia de retorno.
+    `rows`, `labels` e `weights` são paralelas: o vetor da faixa e do último, o próximo
+    procedimento e o `patients_count` da transição.
     """
 
     catalog: list[str]
     feature_version: str
+    feature_date: date
     rows: list[list[float]]
     labels: list[str]
-    weights: list[float]
+    weights: list[int]
     sha256: str
-    used_cutoffs: list[date]
-    suppressed_cutoffs: list[date]
-    missing_cutoffs: list[date]
 
 
 async def build_training_set(
-    source: TrainingSource,
+    source: AggregateSource,
     settings: Settings,
     *,
     tenant_id: str,
-    evaluation_cutoff: date,
-    cutoffs: Sequence[date],
-    horizon_days: int,
+    feature_date: date,
 ) -> TrainingSet:
-    """Extrai as unidades de uma clínica nos cortes de treino e as converte em linhas com peso.
+    """Lê as transições da clínica em `feature_date` e as converte em linhas com peso.
 
-    Recusa o corte cujo desfecho passaria de `evaluation_cutoff` antes de pedir qualquer dado. Corte
-    suprimido ou não materializado fica registrado e não interrompe, desde que algum corte traga
-    unidade. Só entra a unidade que a rota do paciente serviria: com último procedimento e sem
-    estar abaixo da idade mínima. Os cortes usados têm de ter a mesma `feature_version`.
+    Os X são os procedimentos da propensão geral da clínica; para cada X e cada faixa configurada,
+    o agregado de sequências dá as transições. O geral não entra, para não contar duas vezes quem
+    está nas faixas. Agregado ausente não tem transição, e transição sem paciente não vira linha.
+    Agregado de outra clínica, de outro recorte, de outra data ou de outra `feature_version`
+    recusa a clínica inteira.
     """
-    _require_positive_horizon(horizon_days)
-    ordered_cutoffs = sorted(set(cutoffs))
-    _reject_leakage(ordered_cutoffs, evaluation_cutoff=evaluation_cutoff, horizon_days=horizon_days)
-    used: list[date] = []
-    suppressed: list[date] = []
-    missing: list[date] = []
-    versions: set[str] = set()
-    served: list[tuple[EvaluationUnit, ProcedureHistory]] = []
-    for cutoff in ordered_cutoffs:
-        try:
-            snapshot = await source.fetch_evaluation_units(tenant_id=tenant_id, feature_date=cutoff)
-        except FeatureDateNotMaterializedError:
-            missing.append(cutoff)
-            continue
-        require_matching_units(snapshot, tenant_id=tenant_id, feature_date=cutoff)
-        _require_requested_horizon(snapshot, horizon_days=horizon_days)
-        if snapshot.suppressed:
-            suppressed.append(cutoff)
-            continue
-        used.append(cutoff)
-        versions.add(snapshot.feature_version)
-        served += _served_units(snapshot, settings)
-    if not served:
-        raise NoTrainingUnitsError("Nenhum corte de treino trouxe unidade da clínica.")
-    feature_version = _common_feature_version(versions)
+    propensity = await source.fetch_age_band_propensity(
+        tenant_id=tenant_id, age_band=None, feature_date=feature_date
+    )
+    transitions: list[_Transition] = []
+    if propensity is not None:
+        _require_matching_propensity(propensity, tenant_id=tenant_id, feature_date=feature_date)
+        for procedure_id in sorted({share.procedure_id for share in propensity.procedures}):
+            for band in settings.age_bands:
+                transitions += await _band_transitions(
+                    source,
+                    tenant_id=tenant_id,
+                    procedure_id=procedure_id,
+                    age_band=band.label,
+                    feature_date=feature_date,
+                )
+    transitions.sort()
     catalog = sorted(
-        {procedure_id for unit, _ in served for procedure_id in procedure_ids_in(unit.values)}
+        {item.last_procedure_id for item in transitions}
+        | {item.next_procedure_id for item in transitions}
     )
-    examples = sorted(
-        (row, label, weight)
-        for unit, last in served
-        for row in [
-            feature_vector_with_last(unit.values, catalog, age_bands=settings.age_bands, last=last)
-        ]
-        for label, weight in _weighted_labels(unit)
-    )
-    _log_training_set(
-        examples,
-        feature_version=feature_version,
-        used=used,
-        suppressed=suppressed,
-        missing=missing,
-    )
+    _log_training_set(transitions, feature_date=feature_date)
     return TrainingSet(
         catalog=catalog,
-        feature_version=feature_version,
-        rows=[row for row, _, _ in examples],
-        labels=[label for _, label, _ in examples],
-        weights=[weight for _, _, weight in examples],
-        sha256=_canonical_sha256(feature_version, catalog, examples),
-        used_cutoffs=used,
-        suppressed_cutoffs=suppressed,
-        missing_cutoffs=missing,
+        feature_version=SEQUENCES_FEATURE_VERSION,
+        feature_date=feature_date,
+        rows=[
+            feature_vector(
+                item.age_band, item.last_procedure_id, catalog, age_bands=settings.age_bands
+            )
+            for item in transitions
+        ],
+        labels=[item.next_procedure_id for item in transitions],
+        weights=[item.patients_count for item in transitions],
+        sha256=_canonical_sha256(transitions, catalog=catalog, feature_date=feature_date),
     )
 
 
-def _require_positive_horizon(horizon_days: int) -> None:
-    if horizon_days <= 0:
-        raise ValueError("O horizonte do desfecho tem de ser positivo.")
-
-
-def _reject_leakage(cutoffs: list[date], *, evaluation_cutoff: date, horizon_days: int) -> None:
-    if any(cutoff + timedelta(days=horizon_days) > evaluation_cutoff for cutoff in cutoffs):
-        raise TrainingLeakageError("Corte de treino com desfecho depois da data de avaliação.")
-
-
-def _require_requested_horizon(snapshot: EvaluationUnitsSnapshot, *, horizon_days: int) -> None:
-    """O horizonte que a trava de vazamento conferiu tem de ser o dos rótulos que chegaram."""
-    if snapshot.horizon_days != horizon_days:
-        logger.warning("A fonte devolveu unidades que não correspondem ao pedido: horizon_days.")
-        raise EvaluationIdentityMismatchError(
-            "A fonte devolveu unidades que não correspondem ao pedido."
+async def _band_transitions(
+    source: AggregateSource,
+    *,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str,
+    feature_date: date,
+) -> list[_Transition]:
+    aggregate = await source.fetch_procedure_sequences(
+        tenant_id=tenant_id,
+        procedure_id=procedure_id,
+        age_band=age_band,
+        feature_date=feature_date,
+    )
+    if aggregate is None:
+        return []
+    _require_matching_sequences(
+        aggregate,
+        tenant_id=tenant_id,
+        procedure_id=procedure_id,
+        age_band=age_band,
+        feature_date=feature_date,
+    )
+    return [
+        _Transition(
+            age_band=age_band,
+            last_procedure_id=procedure_id,
+            next_procedure_id=transition.procedure_id,
+            patients_count=transition.patients_count,
         )
+        for transition in aggregate.next_procedures
+        if transition.patients_count > 0
+    ]
 
 
-def _served_units(
-    snapshot: EvaluationUnitsSnapshot, settings: Settings
-) -> list[tuple[EvaluationUnit, ProcedureHistory]]:
-    """As unidades que a rota do paciente serviria, cada uma com o último procedimento dela."""
-    served: list[tuple[EvaluationUnit, ProcedureHistory]] = []
-    for unit in snapshot.units:
-        last = last_procedure_of(unit.values)
-        if last is not None and not is_below_minimum_age(
-            unit.values.get(AGE_FEATURE), settings.propensity_min_age
-        ):
-            served.append((unit, last))
-    return served
+def _require_matching_propensity(
+    aggregate: AgeBandPropensitySnapshot, *, tenant_id: str, feature_date: date
+) -> None:
+    """A lista dos X tem de ser da clínica inteira, da data e da contagem pedidas."""
+    reject_diverged_aggregate(
+        [
+            field
+            for field, requested, received in (
+                ("tenant_id", tenant_id, aggregate.tenant_id),
+                ("age_band", None, aggregate.age_band),
+                ("feature_date", feature_date, aggregate.feature_date),
+                ("feature_version", SEQUENCES_FEATURE_VERSION, aggregate.feature_version),
+            )
+            if requested != received
+        ]
+    )
 
 
-def _common_feature_version(versions: set[str]) -> str:
-    """A versão comum dos cortes usados; divergência recusa sem escrever as versões recebidas."""
-    if len(versions) != 1:
-        logger.warning("A fonte devolveu unidades que não correspondem ao pedido: feature_version.")
-        raise EvaluationIdentityMismatchError(
-            "A fonte devolveu unidades que não correspondem ao pedido."
-        )
-    (version,) = versions
-    return version
+def _require_matching_sequences(
+    aggregate: ProcedureSequenceSnapshot,
+    *,
+    tenant_id: str,
+    procedure_id: str,
+    age_band: str,
+    feature_date: date,
+) -> None:
+    """As transições têm de ser da clínica, do X, da faixa, da data e da contagem pedidos.
 
-
-def _weighted_labels(unit: EvaluationUnit) -> list[tuple[str, float]]:
-    """Um rótulo por procedimento do dia de retorno, e a unidade inteira pesa 1."""
-    labels = sorted(set(unit.outcome_procedure_ids))
-    return [(label, 1 / len(labels)) for label in labels]
+    A `feature_version` aceita é a da contagem que a rota lê ao servir o modelo: outra treinaria
+    sobre uma contagem e serviria ao lado de outra.
+    """
+    reject_diverged_aggregate(
+        [
+            field
+            for field, requested, received in (
+                ("tenant_id", tenant_id, aggregate.tenant_id),
+                ("procedure_id", procedure_id, aggregate.procedure_id),
+                ("age_band", age_band, aggregate.age_band),
+                ("feature_date", feature_date, aggregate.feature_date),
+                ("feature_version", SEQUENCES_FEATURE_VERSION, aggregate.feature_version),
+            )
+            if requested != received
+        ]
+    )
 
 
 def _canonical_sha256(
-    feature_version: str, catalog: list[str], examples: list[tuple[list[float], str, float]]
+    transitions: list[_Transition], *, catalog: list[str], feature_date: date
 ) -> str:
-    """O hash da versão, do catálogo e das linhas já ordenadas, sem nada da ordem de chegada."""
+    """O hash da contagem, da data, do catálogo e das transições já ordenadas."""
     payload = json.dumps(
-        {"feature_version": feature_version, "catalog": catalog, "examples": examples},
-        allow_nan=False,
+        {
+            "feature_version": SEQUENCES_FEATURE_VERSION,
+            "feature_date": feature_date.isoformat(),
+            "catalog": catalog,
+            "transitions": [
+                [item.age_band, item.last_procedure_id, item.next_procedure_id, item.patients_count]
+                for item in transitions
+            ],
+        },
         separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _log_training_set(
-    examples: list[tuple[list[float], str, float]],
-    *,
-    feature_version: str,
-    used: list[date],
-    suppressed: list[date],
-    missing: list[date],
-) -> None:
-    """Registra as contagens e os cortes, nada de unidade."""
+def _log_training_set(transitions: list[_Transition], *, feature_date: date) -> None:
+    """Registra as contagens e a data de referência, nada de transição."""
     logger.info(
-        "Conjunto de treino montado: linhas=%d unidades=%.0f feature_version=%s cortes_usados=%s "
-        "cortes_suprimidos=%s cortes_ausentes=%s.",
-        len(examples),
-        sum(weight for _, _, weight in examples),
-        feature_version,
-        _dates(used),
-        _dates(suppressed),
-        _dates(missing),
+        "Conjunto de treino montado: transicoes=%d soma_dos_pesos=%d feature_version=%s "
+        "feature_date=%s.",
+        len(transitions),
+        sum(item.patients_count for item in transitions),
+        SEQUENCES_FEATURE_VERSION,
+        feature_date.isoformat(),
     )
-
-
-def _dates(cutoffs: list[date]) -> str:
-    return ",".join(cutoff.isoformat() for cutoff in cutoffs) or "nenhum"
