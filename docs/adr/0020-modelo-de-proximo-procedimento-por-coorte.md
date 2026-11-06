@@ -16,7 +16,11 @@
   - o ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md), na definição das contagens
     do Contexto, usada nos itens 1 e 2; no item 1, cuja base do `lift` muda; no item 4, cuja frase
     da evidência muda; no item 6, que ganha a recusa pela `feature_version`; e no `model_version`,
-    que muda no item 3 do 0022.
+    que muda no item 3 do 0022;
+  - o ADR [0025](0025-modelo-treinado-do-proximo-procedimento.md), para a rota do paciente servida
+    pelo modelo treinado, e só para ela: no item 1, cuja `confidence` passa a ser a probabilidade do
+    modelo e cujo `lift` passa a ser nulo; no item 2, cujo piso de robustez não vale para o modelo
+    treinado; no item 4, cuja frase da evidência ganha um prefixo; e no `model_version` dessa rota.
 
 ## Contexto
 

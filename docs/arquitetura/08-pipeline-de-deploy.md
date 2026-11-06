@@ -75,6 +75,7 @@ O que muda em relação ao `.env.example`:
 | `ML_FEATURE_STORE_URL` | `http://nginx:8080/api/internal/feature-store`: o listener interno do nginx da pilha. A feature store do backend não tem caminho pelo host público. |
 | `ML_FEATURE_STORE_TOKEN` | o mesmo `ML_FEATURE_STORE_TOKEN` do `.env` do backend. |
 | `ML_SERVICE_TOKEN` | inclui o `ML_SERVICE_TOKEN` do `.env` do backend, que é quem chama o serviço. |
+| `ML_SENTRY_DSN` | o DSN do projeto do serviço no Sentry. Vazio, nenhum evento é enviado, pelo ADR [0027](../adr/0027-sentry-no-servico-de-ml.md). |
 
 As demais podem ficar fora: o padrão do `Settings` é o valor de produção. Os valores não moram neste
 repositório; a geração e a rotação do `ML_SERVICE_TOKEN` estão no `README.md`.

@@ -112,6 +112,41 @@ configurada a rota responde `503`, e não `200`: esquecer a configuração deixa
 nunca aberto. O `/health` segue sem credencial, porque o `HEALTHCHECK` do container depende dele e
 ele só devolve estado do processo.
 
+## A segunda saída: o Sentry
+
+Com `ML_SENTRY_DSN` preenchido, o serviço manda também erros e transações ao Sentry
+(`app/core/sentry.py`), e o que era linha de log de uma réplica passa a ser evento num serviço de
+terceiro. Vazio, o SDK nem é inicializado e nada sai do processo. O SDK sobe com
+`send_default_pii=False`, e o resto do evento passa por três hooks do serviço, que todo evento
+atravessa antes de sair:
+
+- **`before_send`, nos erros, e `before_send_transaction`, nas transações,** tiram:
+  - o `request` inteiro, inclusive a `url`, porque as rotas de negócio levam o `client_id` no path;
+  - o `user`;
+  - os `vars` de todos os frames, das exceções, das threads e do stacktrace do próprio evento. O
+    traceback que sai é o mesmo do log: arquivo, função, linha e código-fonte, sem variável local;
+  - o nome da transação que o SDK não tirou do template da rota nem do nome do endpoint
+    (`transaction_info.source` diferente de `route` e de `component`). Ele vira a constante
+    `<rota não casada>`, porque nesse caso, num `404` ou no redirect da barra final, o nome é o path
+    cru, com o `client_id` dentro.
+- **Nas `tags` e no `extra`**, os dois hooks deixam só `request_id` e `tenant_id`, a mesma
+  `ALLOWED_CONTEXT_FIELDS` do log. Hoje quem os carrega é o evento que nasce de um registro de log,
+  como o do erro não tratado; a transação sai com os dois vazios.
+- **Nos spans**, o `before_send_transaction` tira o `data` de todos e reduz a descrição da chamada
+  HTTP de saída a método e destino (`GET http://host:porta`), sem credencial, path, query nem
+  fragmento: o path da feature store também leva o `client_id`.
+- **O `before_breadcrumb`** tira o `data` de todo breadcrumb, onde ficam a URL chamada e o `extra=`
+  do registro de log, e mantém tipo, categoria, nível e mensagem.
+
+Erro e transação do `/health` são descartados. A decisão, com o que fica de fora dela, está no ADR
+[`0027`](../adr/0027-sentry-no-servico-de-ml.md).
+
+O limite é o mesmo da seção anterior: os hooks tratam campo, e não texto. A mensagem da exceção, a
+do registro de log que vira evento e a do breadcrumb de log saem como foram escritas, e interpolar
+PII nelas continua proibido por revisão, agora sabendo que o texto sai do processo. Os `contexts`, o
+`server_name` e a lista de módulos passam como o SDK os monta; hoje nenhum deles leva dado de
+paciente, e a atualização do `sentry-sdk` precisa conferir que continua assim.
+
 ## As duas guardas da rota de negócio
 
 A rota de features (`app/api/routes/features.py`) é a primeira decisão de acesso a dado de paciente

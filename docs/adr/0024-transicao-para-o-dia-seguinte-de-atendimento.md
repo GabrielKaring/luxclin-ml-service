@@ -263,7 +263,7 @@ intervalo p25–p75.
 - `MODEL_VERSION` passa a `age-band-sequence-0.3.0`, em `app/services/next_procedure_service.py`;
 - a recusa do agregado com `feature_version` diferente de `v3`, pelo item 3;
 - a frase da evidência, pelo item 5, em `_evidence_for`;
-- as limitações que o relatório da avaliação imprime, em `app/evaluation/__init__.py:70`: o trecho
+- as limitações que o relatório da avaliação imprime, em `app/evaluation/__init__.py:87`: o trecho
   "regra da primeira X da coorte aplicada à última X da unidade" fica falso, porque a coorte passa
   a contar toda ocorrência de X. No lugar dele entram as duas limitações da contagem nova: a coorte
   só tem quem voltou até T, e o teto de 180 dias conta a partir de X, e não de T. A referência ao

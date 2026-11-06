@@ -112,8 +112,9 @@ negócio levam o `client_id` no path (`/api/ml/features/{client_id}`,
 ## Consequências
 
 **Positivas:** erros do serviço passam a aparecer no mesmo lugar que os do backend e do frontend,
-com o `request_id` que liga o evento ao log; o que sai do processo é decidido por allowlist, que erra
-engolindo campo, e não deixando passar.
+e o evento que nasce de um registro de log, como o do erro não tratado, leva o `request_id` que o
+liga à linha do log; o que sai do processo é decidido por allowlist, que erra engolindo campo, e não
+deixando passar.
 
 **Negativas:**
 
@@ -121,17 +122,26 @@ engolindo campo, e não deixando passar.
   terceiro. A regra é a mesma, mas o preço de uma mensagem de exceção com PII sobe: deixa de ser uma
   linha num log interno e passa a ser um dado de paciente num serviço externo.
 - **O evento perde a requisição inteira.** Método, query e headers que ajudariam a reproduzir um
-  erro não estão lá; quem investiga parte do `request_id` e vai ao log.
+  erro não estão lá. Quem investiga parte do `request_id` e vai ao log só no evento que nasce de um
+  registro de log: o erro que a integração captura sem passar pelo log, como o `502` de
+  `HTTPException`, sai com o `extra` vazio, e o caminho até o log fica sendo o horário. É o mesmo
+  trabalho futuro do item abaixo, sobre a requisição sem rota: pôr o `request_id` como tag no
+  escopo do Sentry.
 - **O descarte é silencioso, como no log.** Campo novo posto em `tags` ou `extra` some do evento sem
   aviso até entrar na allowlist.
 - **O que não é filtrado depende de o SDK não mudar.** `contexts` (runtime, trace e status da
   resposta), `server_name` e a lista de módulos passam como o SDK os monta, e o nome da transação
   passa quando o SDK declara origem `route` ou `component`. Hoje nenhum leva dado de paciente; uma
   integração nova, uma versão nova do SDK ou um nome de transação posto à mão com origem
-  `component` pode mudar isso,
-  e a atualização do `sentry-sdk` merece a mesma leitura que este ADR fez.
+  `component` pode mudar isso, e a atualização do `sentry-sdk` merece a mesma leitura que este ADR
+  fez.
 - **Toda requisição sem rota cai num nome só.** Os `404` e os redirects aparecem no Sentry agrupados
-  em `<rota não casada>`, sem dizer qual path foi pedido; quem precisar dele parte do `request_id`
-  e vai ao log.
+  em `<rota não casada>`, sem dizer qual path foi pedido. A transação também não leva o
+  `request_id`: o `RequestContextMiddleware` publica o contexto só para o log, e as `tags` e o
+  `extra` da transação saem vazios. O `request_id` só chega ao Sentry no `extra` do evento que nasce
+  de um registro de log, como o do erro não tratado, que o `ErrorHandlingMiddleware` registra com
+  `ERROR`. Da transação, quem precisar do path só tem o horário para procurar a linha no log. Fica
+  como trabalho futuro pôr o `request_id` como tag no escopo do Sentry, no
+  `RequestContextMiddleware`, e a allowlist do item 3 já o deixa passar.
 - **A release depende do deploy.** Sem `ML_RELEASE` no `ml.env`, a release é a que o SDK detecta
   sozinho, e na imagem de produção ela pode não existir.
