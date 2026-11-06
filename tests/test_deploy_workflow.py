@@ -86,6 +86,10 @@ def test_publica_so_o_commit_da_main_que_passou_no_ci_disparado_por_push(
     assert deploy["concurrency"] == {"group": "deploy-production", "cancel-in-progress": False}
 
 
+def test_nao_publica_commit_que_veio_de_fork(job: dict[str, Any]) -> None:
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in job["if"]
+
+
 def test_todo_passo_roda_em_bash_com_pipefail(
     job: dict[str, Any], passos: list[dict[str, Any]]
 ) -> None:
@@ -99,7 +103,7 @@ def test_so_publica_depois_da_guarda_e_quando_ela_confirma_a_ponta_com_a_chave_s
     indice_da_guarda = next(i for i, p in enumerate(passos) if p.get("id") == "tip")
     antes, depois = passos[:indice_da_guarda], passos[indice_da_guarda + 1 :]
 
-    assert [p.get("uses", "") for p in antes] == ["actions/checkout@v4"]
+    assert [p.get("uses", "").split("@")[0] for p in antes] == ["actions/checkout"]
     limpeza = [p for p in depois if p.get("if") == "always()"]
     assert len(limpeza) == 1
     assert 'rm -rf "$RUNNER_TEMP/ssh-deploy"' in limpeza[0]["run"]

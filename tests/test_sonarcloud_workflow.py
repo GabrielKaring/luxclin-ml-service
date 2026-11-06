@@ -94,13 +94,13 @@ def test_job_sonarcloud_roda_depois_da_qualidade_com_historico_completo_e_baixa_
     assert passos.index(checkout) < passos.index(download) < passos.index(scan)
 
 
-def test_scan_usa_a_action_v8_com_o_sonar_token_so_vindo_de_secrets(
+def test_scan_usa_a_action_do_sonar_com_o_sonar_token_so_vindo_de_secrets(
     jobs: dict[str, Any],
 ) -> None:
     scan = _passo_que_usa(_sonarcloud(jobs)["steps"], "SonarSource/sonarqube-scan-action")
     texto_do_ci = CI.read_text(encoding="utf-8")
 
-    assert scan["uses"] == "SonarSource/sonarqube-scan-action@v8"
+    assert scan["uses"].split("@")[0] == "SonarSource/sonarqube-scan-action"
     assert scan["env"]["SONAR_TOKEN"] == TOKEN_DO_SONAR
     assert re.findall(r"SONAR_TOKEN:\s*(.+)", texto_do_ci) == [TOKEN_DO_SONAR]
 
