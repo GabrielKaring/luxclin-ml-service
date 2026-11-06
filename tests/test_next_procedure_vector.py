@@ -1,8 +1,12 @@
+from collections.abc import Sequence
+from datetime import date
+
 import pytest
 
 from app.core.config import Settings
 from app.services import next_procedure_vector
-from app.services.next_procedure_vector import build_feature_vector
+from app.services.next_procedure_models import TrainedModel
+from app.services.next_procedure_service import last_procedure_of
 
 PROC_A = "1aaaaaaa-0000-4000-8000-000000000001"
 PROC_B = "2bbbbbbb-0000-4000-8000-000000000002"
@@ -32,6 +36,34 @@ def valores(
         resultado[f"procedure_{procedimento}_days_since_last"] = dias_desde
         resultado[f"procedure_{procedimento}_count_lifetime"] = contagem
     return resultado
+
+
+class EstimadorQueGuardaOsVetores:
+    """Dublê do estimador treinado: guarda cada vetor que recebe e devolve probabilidades iguais.
+
+    Não reproduz o modelo real: a probabilidade não depende do vetor, e só o vetor é observado.
+    """
+
+    def __init__(self, classes: Sequence[str]) -> None:
+        self.classes_ = list(classes)
+        self.vetores: list[list[float]] = []
+
+    def predict_proba(self, linhas: list[list[float]]) -> list[list[float]]:
+        self.vetores.extend(linhas)
+        return [[1.0 / len(self.classes_)] * len(self.classes_) for _ in linhas]
+
+
+def modelo_com(estimador: EstimadorQueGuardaOsVetores) -> TrainedModel:
+    return TrainedModel(
+        model_version="trained-next-procedure-0.4.0+00000000",
+        model_sha256="0" * 64,
+        feature_version="v3",
+        feature_date=date(2026, 4, 18),
+        catalog=tuple(CATALOGO),
+        classes=tuple(estimador.classes_),
+        training_units=300,
+        estimator=estimador,
+    )
 
 
 def colunas_ligadas(vetor: list[float]) -> set[str]:
@@ -108,5 +140,10 @@ def test_vetor_do_snapshot_e_o_da_transicao_e_so_le_a_faixa_e_o_ultimo_procedime
     da_transicao = next_procedure_vector.feature_vector(
         age_band=faixa, last_procedure_id=PROC_B, catalog=CATALOGO, age_bands=FAIXAS
     )
+    estimador = EstimadorQueGuardaOsVetores(CATALOGO)
+    ultimo = last_procedure_of(snapshot)
+    assert ultimo is not None
 
-    assert build_feature_vector(snapshot, CATALOGO, age_bands=FAIXAS) == da_transicao
+    modelo_com(estimador).ranking_after(snapshot, FAIXAS, ultimo)
+
+    assert estimador.vetores == [da_transicao]

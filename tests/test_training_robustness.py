@@ -159,6 +159,47 @@ def test_clinica_com_diretorio_ja_existente_sai_com_uso_sem_pedir_dado_e_sem_toc
     assert CLINICA_A in erro
 
 
+class FonteQueVeOutroTreinoOcuparODiretorio:
+    """Repassa à fonte falsa, e na primeira busca da clínica outro processo cria o diretório dela.
+
+    Reproduz a corrida entre a checagem de que o diretório não existe e a criação dele: o outro
+    processo grava o artefato dele enquanto este ainda lê os agregados.
+    """
+
+    def __init__(self, fonte: FonteDeAvaliacaoFalsa, *, ocupado: Path) -> None:
+        self.fonte = fonte
+        self._ocupado = ocupado
+
+    async def fetch_age_band_propensity(self, **kwargs: Any) -> Any:
+        if not self._ocupado.exists():
+            self._ocupado.mkdir()
+            (self._ocupado / "model.joblib").write_bytes(b"modelo-do-outro-processo")
+        return await self.fonte.fetch_age_band_propensity(**kwargs)
+
+    async def fetch_procedure_sequences(self, **kwargs: Any) -> Any:
+        return await self.fonte.fetch_procedure_sequences(**kwargs)
+
+
+def test_diretorio_criado_por_outro_treino_na_corrida_sai_com_uso_sem_apagar_o_artefato_dele(
+    tmp_path: Path,
+) -> None:
+    ocupado = tmp_path / CLINICA_A
+    fonte = FonteQueVeOutroTreinoOcuparODiretorio(
+        fonte_de(dados_da_clinica(CLINICA_A)), ocupado=ocupado
+    )
+
+    codigo, erro = executar(argumentos(CLINICA_A, saida=tmp_path), fonte)
+
+    assert codigo == EXIT_USAGE
+    assert conteudo_de(ocupado) == {Path("model.joblib"): b"modelo-do-outro-processo"}
+    ultima = erro.rstrip("\n").splitlines()[-1]
+    assert CLINICA_A in ultima
+    assert "o diretório de saída da clínica já existe" in ultima
+    assert "--out" in ultima
+    assert "a gravação do artefato falhou" not in ultima
+    assert "Traceback" not in erro
+
+
 def test_429_transitorio_e_repetido_depois_do_retry_after_e_grava_o_mesmo_artefato(
     tmp_path: Path,
 ) -> None:

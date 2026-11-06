@@ -361,3 +361,26 @@ def test_clinica_sem_artefato_recai_na_v0_3_declarada_e_nunca_e_medida_pelo_arte
     assert versao_de_a not in bloco_b
     assert "5/30" in linha_que_comeca_com(bloco_b, "hit@3 do modelo")
     assert "5/30" in linha_que_comeca_com(bloco_b, "hit@3 de rule-0.3")
+
+
+def test_avaliacao_com_trained_o_treinado_nao_acrescenta_avisos_de_idade_implausivel(
+    tmp_path: Path,
+) -> None:
+    gravar_artefato(tmp_path, CLINICA_A, ORDEM_DO_TREINADO)
+    implausiveis = [unidade([NENHUM], idade=500.0), unidade([NENHUM], idade=121.0)]
+    unidades = implausiveis + [unidade([NENHUM]) for _ in range(28)]
+    aviso = "age_band_years fora da faixa possível"
+
+    codigo_da_regra, _, erro_da_regra = executar(
+        fonte_com({CLINICA_A: lote(unidades)}), *argumentos(CLINICA_A), "--model", "rule-0.3"
+    )
+    codigo_com_treinado, _, erro_com_treinado = executar(
+        fonte_com({CLINICA_A: lote(unidades)}),
+        *argumentos(CLINICA_A),
+        *("--model", "trained", "--model", "rule-0.3"),
+        *("--model-dir", str(tmp_path)),
+    )
+
+    assert codigo_da_regra == codigo_com_treinado == 0
+    assert erro_da_regra.count(aviso) >= len(implausiveis)
+    assert erro_com_treinado.count(aviso) == erro_da_regra.count(aviso)

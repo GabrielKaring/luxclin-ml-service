@@ -98,11 +98,27 @@ def arquivos_da_clinica_b_por_symlink_para_copia_guardada_no_diretorio_da_clinic
     return {}
 
 
-def copia_byte_a_byte_do_artefato_da_clinica_a_na_clinica_b(
+def copia_do_artefato_da_clinica_a_na_clinica_b_com_o_tenant_id_de_b_no_manifest(
     diretorio: Path, fora: Path
 ) -> dict[str, str]:
-    for nome in ("manifest.json", "model.joblib"):
-        shutil.copyfile(diretorio / CLINICA_A / nome, diretorio / CLINICA_B / nome)
+    shutil.copyfile(diretorio / CLINICA_A / "model.joblib", diretorio / CLINICA_B / "model.joblib")
+    manifest = manifest_de(diretorio, CLINICA_A) | {"tenant_id": CLINICA_B}
+    (diretorio / CLINICA_B / "manifest.json").write_text(json.dumps(manifest))
+    return {}
+
+
+def artefato_da_clinica_a_movido_para_o_diretorio_da_clinica_b(
+    diretorio: Path, fora: Path
+) -> dict[str, str]:
+    shutil.rmtree(diretorio / CLINICA_B)
+    shutil.move(diretorio / CLINICA_A, diretorio / CLINICA_B)
+    return {}
+
+
+def manifest_sem_tenant_id(diretorio: Path, fora: Path) -> dict[str, str]:
+    manifest = manifest_de(diretorio, CLINICA_A)
+    manifest.pop("tenant_id", None)
+    (diretorio / CLINICA_A / "manifest.json").write_text(json.dumps(manifest))
     return {}
 
 
@@ -153,7 +169,9 @@ def subir_com_trained(
         arquivos_da_clinica_b_por_symlink_para_os_da_clinica_a,
         diretorio_da_clinica_b_por_symlink_para_fora_do_diretorio_de_modelos,
         arquivos_da_clinica_b_por_symlink_para_copia_guardada_no_diretorio_da_clinica_a,
-        copia_byte_a_byte_do_artefato_da_clinica_a_na_clinica_b,
+        copia_do_artefato_da_clinica_a_na_clinica_b_com_o_tenant_id_de_b_no_manifest,
+        artefato_da_clinica_a_movido_para_o_diretorio_da_clinica_b,
+        manifest_sem_tenant_id,
     ],
     ids=[
         "manifest_ilegivel",
@@ -168,7 +186,9 @@ def subir_com_trained(
         "arquivos_de_uma_clinica_por_symlink_para_os_de_outra",
         "diretorio_de_uma_clinica_por_symlink_para_fora_do_diretorio_de_modelos",
         "arquivos_de_uma_clinica_por_symlink_para_artefato_guardado_dentro_de_outra",
-        "mesmo_model_sha256_em_duas_clinicas",
+        "mesmo_model_sha256_em_duas_clinicas_cada_uma_com_o_proprio_tenant_id",
+        "artefato_de_uma_clinica_no_diretorio_de_outra",
+        "manifest_sem_tenant_id",
     ],
 )
 def test_com_trained_artefato_inconsistente_ou_fora_do_diretorio_recusa_a_subida(

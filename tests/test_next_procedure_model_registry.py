@@ -74,6 +74,7 @@ def dois_artefatos_com_o_mesmo_model_version(diretorio: Path) -> None:
             tenant_id,
             manifest
             | {
+                "tenant_id": tenant_id,
                 "model_sha256": sha256_de(conteudo),
                 "model_version": PREFIXO_DO_TREINADO + sha256_de(conteudo)[:8],
             },

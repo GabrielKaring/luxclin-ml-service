@@ -390,6 +390,7 @@ def test_cada_clinica_tem_o_seu_diretorio_e_um_artefato_so_com_o_dado_dela(
             "manifest.json",
             "model.joblib",
         ]
+        assert manifest["tenant_id"] == tenant_id
         assert manifest["training_set_sha256"] == esperado.sha256
         assert manifest["catalog"] == esperado.catalog
         assert manifest["training_units"] == soma_das_faixas(dados)

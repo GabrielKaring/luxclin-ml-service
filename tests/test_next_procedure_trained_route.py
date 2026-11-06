@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_feature_store_gateway
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.gateways.feature_store import ClientNotFoundError
 from app.main import create_app
 from app.models.features import FeatureSnapshot, FeatureValues
@@ -20,7 +20,8 @@ from app.models.next_procedure import (
     ProcedureSequenceSnapshot,
     ProcedureTransition,
 )
-from app.services.next_procedure_vector import build_feature_vector
+from app.services.next_procedure_service import last_procedure_of
+from app.services.next_procedure_vector import age_band_of, feature_vector
 from app.training import EXIT_OK
 from tests.test_next_procedure_vector import valores
 from tests.test_training_cli import (
@@ -152,7 +153,12 @@ def ordem_do_modelo(
 ) -> list[tuple[str, float]]:
     manifest = manifest_de(diretorio, tenant_id)
     modelo: Any = joblib.load(diretorio / tenant_id / "model.joblib")
-    vetor = build_feature_vector(values, manifest["catalog"])
+    faixas = Settings(_env_file=None).age_bands
+    ultimo = last_procedure_of(values)
+    assert ultimo is not None
+    vetor = feature_vector(
+        age_band_of(values, faixas), ultimo.procedure_id, manifest["catalog"], age_bands=faixas
+    )
     probabilidades = dict(
         zip(manifest["classes"], (float(p) for p in modelo.predict_proba([vetor])[0]), strict=True)
     )

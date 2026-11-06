@@ -9,11 +9,12 @@ from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
 
 from app.api.dependencies import get_feature_store_gateway
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.models.next_procedure import PatientNextProcedure, ProcedureTransition
 from app.services.next_procedure_models import TrainedModel
-from app.services.next_procedure_vector import build_feature_vector
+from app.services.next_procedure_service import ProcedureHistory
+from app.services.next_procedure_vector import feature_column_names
 from tests.conftest import CapturaDeLogger
 from tests.test_next_procedure_trained_route import (
     FAIXA,
@@ -153,7 +154,8 @@ def test_procedimento_do_catalogo_que_nunca_foi_rotulo_vai_para_o_fim_com_probab
     None
 ):
     catalogo = (PROC_A, PROC_B, PROC_NUNCA_ROTULO_2, PROC_C, PROC_NUNCA_ROTULO_1)
-    colunas = len(build_feature_vector({}, catalogo))
+    faixas = Settings(_env_file=None).age_bands
+    colunas = len(feature_column_names(catalogo, age_bands=faixas))
     estimador = LogisticRegression().fit(
         [[0.0] * colunas, [1.0] * colunas, [0.5] * colunas], [PROC_A, PROC_B, PROC_C]
     )
@@ -168,7 +170,9 @@ def test_procedimento_do_catalogo_que_nunca_foi_rotulo_vai_para_o_fim_com_probab
         estimator=estimador,
     )
 
-    ranking = modelo.ranking({}, get_settings().age_bands)
+    ultimo = ProcedureHistory(procedure_id=PROC_A, raw_days_since=10.0, count=1.0)
+
+    ranking = modelo.ranking_after({}, faixas, ultimo)
 
     assert sorted(item for item, _ in ranking) == sorted(catalogo)
     assert ranking[-2:] == [(PROC_NUNCA_ROTULO_1, 0.0), (PROC_NUNCA_ROTULO_2, 0.0)]
@@ -196,3 +200,25 @@ def test_com_trained_valor_descartado_do_historico_gera_um_so_aviso_por_requisic
     assert [linha["level"] for linha in linhas if "fora da faixa" in linha["message"]] == [
         "WARNING"
     ]
+
+
+def test_com_trained_idade_implausivel_gera_um_so_aviso_por_requisicao(
+    subir_com_trained: Callable[..., FastAPI],
+    fabrica_logger_json_capturado: CapturaDeLogger,
+) -> None:
+    valores_com_idade_implausivel = {**VALORES_DA_PACIENTE_A, "age_band_years": 500.0}
+    fonte = FonteDoPacienteFalsa({CLINICA_A: snapshot_de(CLINICA_A, valores_com_idade_implausivel)})
+    app = subir_com_trained(fonte)
+    _, stream = fabrica_logger_json_capturado("app.services.cohort")
+
+    with TestClient(app) as cliente:
+        resposta = do_paciente(cliente, CLINICA_A)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["model_version"].startswith("trained-next-procedure-0.4.0+")
+    linhas = [json.loads(linha) for linha in stream.getvalue().splitlines() if linha]
+    assert [
+        linha["level"]
+        for linha in linhas
+        if "age_band_years fora da faixa possível" in linha["message"]
+    ] == ["WARNING"]
