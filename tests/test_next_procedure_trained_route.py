@@ -20,20 +20,18 @@ from app.models.next_procedure import (
     ProcedureSequenceSnapshot,
     ProcedureTransition,
 )
+from app.services.next_procedure_vector import build_feature_vector
 from app.training import EXIT_OK
-from app.training.dataset import build_feature_vector
-from tests.test_training_cli import PROC_E, PROC_F, PROCEDIMENTOS_B, lotes_da_clinica, treinar
-from tests.test_training_dataset import (
-    CLINICA_A,
-    CLINICA_B,
-    CORTES,
-    PROC_A,
-    PROC_B,
-    PROC_C,
-    FonteDeTreinoFalsa,
-    T,
-    valores,
+from tests.test_next_procedure_vector import valores
+from tests.test_training_cli import (
+    PROC_E,
+    PROC_F,
+    PROCEDIMENTOS_B,
+    dados_da_clinica,
+    fonte_de,
+    treinar,
 )
+from tests.test_training_dataset import CLINICA_A, CLINICA_B, PROC_A, PROC_B, PROC_C, T
 
 SERVICE_TOKEN = "token-de-servico-valido"  # noqa: S105
 REGRA = "age-band-sequence-0.3.0"
@@ -182,12 +180,7 @@ def da_faixa(cliente: TestClient, tenant_id: str) -> Any:
 
 
 def treinar_clinicas(destino: Path) -> Path:
-    fonte = FonteDeTreinoFalsa(
-        {
-            **lotes_da_clinica(CLINICA_A, CORTES),
-            **lotes_da_clinica(CLINICA_B, CORTES, procedimentos=PROCEDIMENTOS_B),
-        }
-    )
+    fonte = fonte_de(dados_da_clinica(CLINICA_A), dados_da_clinica(CLINICA_B, PROCEDIMENTOS_B))
     assert treinar(fonte, destino, CLINICA_A, CLINICA_B) == EXIT_OK
     return destino
 
@@ -471,3 +464,43 @@ def test_com_trained_feature_version_diferente_da_do_manifest_e_divergencia_de_i
     assert identidade_divergente.status_code == 502
     assert versao_divergente.status_code == 502
     assert versao_divergente.json() == identidade_divergente.json()
+
+
+def test_com_trained_historico_alem_do_ultimo_procedimento_nao_muda_a_resposta(
+    subir: Subir, diretorio_de_modelos: Path
+) -> None:
+    outro_historico = valores(
+        idade=25.0,
+        historico={
+            PROC_A: (DIAS_DESDE_O_ULTIMO, 9.0),
+            PROC_B: (40.0, 6.0),
+            PROC_C: (300.0, 1.0),
+        },
+        atendimentos=30.0,
+        distintos=3.0,
+    )
+    agregados: dict[Chave, ProcedureSequenceSnapshot] = {
+        (CLINICA_A, PROC_A, None): agregado(
+            CLINICA_A,
+            PROC_A,
+            None,
+            [
+                transicao(procedimento, 30)
+                for procedimento in manifest_de(diretorio_de_modelos, CLINICA_A)["catalog"]
+            ],
+            cohort_size=200,
+        )
+    }
+    respostas = []
+    for values in (VALORES_DA_PACIENTE_A, outro_historico):
+        fonte = FonteDoPacienteFalsa({CLINICA_A: snapshot_de(CLINICA_A, values)}, agregados)
+        with TestClient(
+            subir(modelo="trained", diretorio=diretorio_de_modelos, fonte=fonte)
+        ) as cliente:
+            respostas.append(do_paciente(cliente, CLINICA_A))
+
+    assert [resposta.status_code for resposta in respostas] == [200, 200]
+    primeira, segunda = (resposta.json() for resposta in respostas)
+    assert primeira["model_version"].startswith(PREFIXO_DO_TREINADO)
+    assert len(primeira["suggestions"]) == 3
+    assert segunda["suggestions"] == primeira["suggestions"]

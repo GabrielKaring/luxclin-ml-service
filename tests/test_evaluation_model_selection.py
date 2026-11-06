@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -6,10 +7,11 @@ from sklearn.dummy import DummyClassifier
 
 from app.core.config import Settings
 from app.models.evaluation import EvaluationUnit
+from app.services import next_procedure_vector
 from app.services.next_procedure_service import MODEL_VERSION
 from app.training.artifact import write_artifact
 from app.training.dataset import TrainingSet
-from app.training.train import FittedModel, feature_columns
+from app.training.train import FittedModel
 from tests.test_evaluation_cli import (
     argumentos,
     bloco_da_clinica,
@@ -40,13 +42,15 @@ SEM_IDADE = "sem idade"
 B_PRIMEIRA = "b-1"
 
 
-def gravar_artefato(diretorio: Path, tenant_id: str, ordem: list[str]) -> str:
+def gravar_artefato(
+    diretorio: Path, tenant_id: str, ordem: list[str], *, feature_date: date = T
+) -> str:
     """Grava, no formato do treino, um modelo que ordena as classes como `ordem` manda.
 
     O estimador é um `DummyClassifier` pela frequência dos rótulos: ele ignora o vetor da paciente
     e dá a mesma ordem a toda unidade. A montagem do vetor fica com os testes do serving.
     """
-    colunas = [coluna.name for coluna in feature_columns([PROC_X], Settings().age_bands)]
+    colunas = next_procedure_vector.feature_column_names([PROC_X], age_bands=Settings().age_bands)
     rotulos = [classe for posicao, classe in enumerate(ordem) for _ in range(len(ordem) - posicao)]
     estimador = DummyClassifier(strategy="prior").fit(
         [[0.0] * len(colunas) for _ in rotulos], rotulos
@@ -63,18 +67,13 @@ def gravar_artefato(diretorio: Path, tenant_id: str, ordem: list[str]) -> str:
         TrainingSet(
             catalog=[PROC_X],
             feature_version="v3",
+            feature_date=feature_date,
             rows=[],
             labels=[],
             weights=[],
             sha256="0" * 64,
-            used_cutoffs=[],
-            suppressed_cutoffs=[],
-            missing_cutoffs=[],
         ),
-        algorithm="logreg",
         seed=2026,
-        evaluation_cutoff=T,
-        requested_cutoffs=[],
     )
     model_version: str = manifest["model_version"]
     return model_version
@@ -134,6 +133,28 @@ def test_modelo_invalido_ou_treinado_sem_diretorio_valido_sai_com_2_sem_consulta
     assert fonte.chamadas_unidades == []
     assert "Avaliação offline" not in saida
     assert "unrecognized arguments" not in erro
+
+
+@pytest.mark.parametrize(
+    "modelos",
+    [["trained"], ["rule-0.3", "trained"]],
+    ids=["treinado_medido", "treinado_como_comparacao"],
+)
+def test_artefato_treinado_depois_de_t_sai_com_2_sem_consultar_a_fonte(
+    modelos: list[str], tmp_path: Path
+) -> None:
+    gravar_artefato(tmp_path, CLINICA_A, ORDEM_DO_TREINADO, feature_date=T + timedelta(days=1))
+    fonte = fonte_com({CLINICA_A: lote([unidade([NENHUM]) for _ in range(30)])})
+    selecao = [item for modelo in modelos for item in ("--model", modelo)]
+
+    codigo, saida, _ = executar(
+        fonte, *argumentos(CLINICA_A), *selecao, "--model-dir", str(tmp_path)
+    )
+
+    assert codigo == 2
+    assert fonte.chamadas_unidades == []
+    assert fonte.chamadas_sequencias == []
+    assert "Avaliação offline" not in saida
 
 
 def test_sem_model_o_relatorio_e_o_mesmo_de_pedir_so_a_regra_v0_3() -> None:

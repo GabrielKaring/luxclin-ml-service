@@ -27,7 +27,7 @@ from tests.test_next_procedure_trained_route import (
     transicao,
     treinar_clinicas,
 )
-from tests.test_training_dataset import CLINICA_A, PROC_A, PROC_B, PROC_C
+from tests.test_training_dataset import CLINICA_A, PROC_A, PROC_B, PROC_C, T
 
 PROC_NUNCA_ROTULO_1 = "7aaaaaaa-0000-4000-8000-000000000007"
 PROC_NUNCA_ROTULO_2 = "8aaaaaaa-0000-4000-8000-000000000008"
@@ -161,6 +161,7 @@ def test_procedimento_do_catalogo_que_nunca_foi_rotulo_vai_para_o_fim_com_probab
         model_version="trained-next-procedure-0.4.0+00000000",
         model_sha256="0" * 64,
         feature_version="v3",
+        feature_date=T,
         catalog=catalogo,
         classes=tuple(str(item) for item in estimador.classes_),
         training_units=300,
