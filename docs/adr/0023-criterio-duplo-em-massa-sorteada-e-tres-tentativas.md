@@ -3,7 +3,8 @@
 - **Status:** Aceito, emendado em 2026-11-04 (ver item 5, "Referência de desenvolvimento" e
   "Tentativas") e em 2026-11-05 (ver item 5, "Tentativas", com o resultado da v0.3 e, numa segunda
   emenda no mesmo dia, com o desenho da v0.4) e em 2026-11-06 (ver item 5, "Tentativas", com o
-  desenho da v0.4 emendado antes da massa 202)
+  desenho da v0.4 emendado antes da massa 202 e, numa segunda emenda no mesmo dia, com M e B da v0.4
+  medidos antes do oráculo)
 - **Data:** 2026-11-04
 - **Atualiza:** o aceite das versões do próximo procedimento medidas em massa sintética pelo
   protocolo deste ADR. Para elas, o corte deixa de ser o gate de razão do item 7 do ADR
@@ -469,7 +470,11 @@ semente já existem.
   foi emendado no próprio 0025: o modelo passa a ser treinado nas transições do agregado
   `procedure-sequences` em T, e não em unidades de cortes anteriores. A medição de desenvolvimento
   que motivou a troca está na emenda. O critério de aceite e os dois builds em T não mudam.
-  **Resultado:** ainda não medida.
+  **Resultado:** medida em 2026-11-06. M e B estão registrados no 0025, em "Resultado medido da
+  tentativa 2", commitados antes de o oráculo ser aberto. O "não perder" foi 0,9664, na `03d9672a`,
+  que reprova, e com ele a v0.4 não é aprovada, qualquer que seja a captura. A condição de serving
+  do item 8 do 0025 também reprova, com 0,9511, na `82285827`. A captura e o desfecho formal saem
+  do oráculo e entram depois.
 
 Restam duas tentativas, a v0.4, com a semente 202, e a v0.5, com a 203. Pelo item 5, a próxima
 parte do desenvolvimento, e não da massa 201: a massa e o resultado de uma tentativa não entram no

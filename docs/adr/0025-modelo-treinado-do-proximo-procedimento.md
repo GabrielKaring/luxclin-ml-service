@@ -1,7 +1,8 @@
 # ADR 0025 — Próximo procedimento v0.4: um modelo supervisionado treinado por clínica
 
 - **Status:** Aceito, emendado em 2026-11-06 (ver "Emenda: a v0.4 treinada nas transições, refeita
-  antes da massa 202")
+  antes da massa 202") e, no mesmo dia, com o registro de M e B na massa 202, antes do oráculo (ver
+  "Resultado medido da tentativa 2")
 - **Data:** 2026-11-05
 - **Atualiza:** para a rota do paciente servida pelo modelo treinado, e só para ela: o item 1 do
   ADR [0020](0020-modelo-de-proximo-procedimento-por-coorte.md), cuja `confidence` passa a ser a
@@ -1035,3 +1036,209 @@ e a medição de desenvolvimento, inclusive a do desenho que perdeu, fica regist
   T continua lendo status e exclusão no estado de hoje, como para a v0.3.
 - Continuam valendo as demais limitações de 2026-11-05: só entra quem voltou, a massa tem quase a
   forma que o modelo recebe, o `joblib` executa código ao carregar, e o modelo é medido numa T só.
+
+## Resultado medido da tentativa 2
+
+**Data:** 2026-11-06
+
+**Registro de M e B, antes do oráculo.** A v0.4 foi medida uma vez na massa da semente 202, pela
+ordem do item 9 ajustada na emenda. Esta seção é o passo 7: a medição, o "não perder" e a condição
+de serving do item 8, e é commitada antes de o arquivo do oráculo ser aberto. O commit é a prova da
+ordem. O resto do registro do item 5 do 0023, por clínica O, P, a elegibilidade, a captura, M ÷ O e
+o oráculo (ii), e o p10 da captura e o desfecho do item 1 do 0023, sai do arquivo do oráculo, pelo
+passo 8, e entra nesta seção por emenda, depois do commit, junto com o viés do item 11 e a
+propensão do item 10. Nenhum número dessas partes está aqui.
+
+- **Medição:** em 2026-11-06, entre 10:04 e 10:08, pelos horários dos arquivos gravados. A v0.2 no
+  commit `c7bb317` deste serviço, sobre o build `v2` do backend no commit `76ccaa1`; o modelo
+  treinado, a v0.3 e a popularidade num comando só, no commit `4f78baf` deste serviço, sobre o
+  build `v3` do backend no commit `a387c57`. A ordem foi a da emenda: massa, build `v2` e v0.2,
+  build `v3`, treino e medição. Durante a medição do modelo treinado, a feature store respondeu uma
+  vez com 429, o comando esperou 27 s e repetiu o pedido, e terminou com sucesso.
+- **Código no git antes da massa:** o commit `4f78baf`, com o código medido, é de 10:02:43, e a
+  massa foi gerada às 10:04:23. O gerador da massa é o desse mesmo commit.
+- **Massa:** gerada por `scripts/dev/holdout_mass_v2.py` com a semente 202 e T = 2026-04-18. O SQL
+  gerado tem sha256 `8005c5c7f11dad4ac7d02d2dfdcc7b82a92a46a07a7699e636463862e319a74a`. Foi
+  aplicada uma vez no Postgres local do backend, que passou de 28 para 36 clínicas.
+- **Recorte:** T = 2026-04-18, `horizon_days` 180 e desfecho em `(2026-04-18, 2026-10-15]`.
+- **Treino:** pelo comando de treino, com `--feature-date 2026-04-18` e `--seed 2026`, sobre o
+  agregado do build `v3` em T. As 8 clínicas ficaram com artefato. Até os relatórios serem abertos,
+  foi a única coisa lida do treino. A leitura das métricas internas, depois disso, está nos desvios
+  de procedimento.
+- **Identidade:** `model_version` `age-band-sequence-0.2.0` com `feature_version` `v2`; e
+  `age-band-sequence-0.3.0` e o `trained-next-procedure-0.4.0+<sha8>` de cada clínica, os dois com
+  `feature_version` `v3`. Nas três, `baseline_model_version` `age-band-popularity-0.1.0` e
+  `feature_date` 2026-04-18.
+- **Volume:** 8 clínicas, as 8 avaliáveis, com 15292 pacientes, 1790 sem data de nascimento, 96166
+  atendimentos e 8484 unidades no denominador, pelo resumo do gerador.
+- **Unidades:** as unidades do resumo do gerador e dos dois relatórios bateram em todas as 8
+  clínicas, e nenhuma unidade foi excluída por não ter último procedimento, nas três versões. O
+  passo 6 foi cumprido sem parada, e os relatórios foram abertos depois dele.
+
+As clínicas aparecem nas tabelas pelos oito primeiros caracteres do `tenant_id`, na ordem do resumo
+do gerador: `b72fe6f5-fbc4-54c1-8199-f65c13111f2e`, `2203229e-7da6-59ff-bcd7-52118a08e9e7`,
+`1f82d1e4-6efb-5009-a25e-ded9d31c9083`, `07a13391-ee14-55bf-bdeb-a3dcb4cbe33f`,
+`8abfe7af-4783-5458-ac01-056b829183f1`, `82285827-1447-5096-aab9-caa89ddfdecf`,
+`03d9672a-5fb8-51ab-a4f0-3ce3eaebca03` e `2b1d4910-81ef-5c8b-bf4b-4a02aa84d0f2`.
+
+O volume, por clínica:
+
+| Clínica | Pacientes | Sem nascimento | Atendimentos | Unidades em T |
+|---|---|---|---|---|
+| `b72fe6f5` | 2640 | 310 | 16669 | 1458 |
+| `2203229e` | 1381 | 156 | 8736 | 750 |
+| `1f82d1e4` | 1226 | 149 | 7501 | 681 |
+| `07a13391` | 1894 | 231 | 11654 | 995 |
+| `8abfe7af` | 2773 | 291 | 17547 | 1558 |
+| `82285827` | 2008 | 231 | 12743 | 1106 |
+| `03d9672a` | 2169 | 261 | 13745 | 1250 |
+| `2b1d4910` | 1201 | 161 | 7571 | 686 |
+
+Os artefatos treinados, um por clínica, todos com a regressão logística do item 4 emendado, `C`
+0,5, semente 2026, `feature_date` 2026-04-18 e `feature_version` `v3`. A soma dos pesos é o
+`training_units` do manifest, e as transições, o `training_transitions`:
+
+| Clínica | `model_version` | Soma dos pesos | Transições | sha256 do `model.joblib` | sha256 do conjunto de treino |
+|---|---|---|---|---|---|
+| `b72fe6f5` | `trained-next-procedure-0.4.0+cf658f4c` | 7847 | 637 | `cf658f4cb703c732cd737627738f743481ea153ba6c814663eb7dddcd0b4f697` | `0c79399520b91273b33cd324619760ddc5e934b67d48fbd799b3af9c27a72979` |
+| `2203229e` | `trained-next-procedure-0.4.0+28b42150` | 4010 | 278 | `28b421500ef7a22bb1c1266429b791a020ca0e522b99524e455be44fcfc43cde` | `cf114696e836aa6f5bb151c544b3f1faddad1698a2f97fdac7a0e5653c4b44cf` |
+| `1f82d1e4` | `trained-next-procedure-0.4.0+69a53834` | 3031 | 188 | `69a53834d01c2db631bcab212c613c5a38736577d627a0093b55cb3a2a5b1568` | `68c6428e210493ef5be79b16b46d4f1e56ac14646f531117a2398d8f231bec97` |
+| `07a13391` | `trained-next-procedure-0.4.0+368a9bac` | 5148 | 213 | `368a9bac144c435a826e19e0e078639e3b9aa68278d1477e0c14f9cd6e4c5e0a` | `bb54b9e3c2002d3ff517a8de2bf56983d688e33f3332d677f51e49354b577f14` |
+| `8abfe7af` | `trained-next-procedure-0.4.0+a02ebca3` | 8081 | 288 | `a02ebca3724772090539383902a6529075d368c6fdac893bbb489802a62271de` | `b5eba34071c0fb527d13f92f790de1441cf9076f50efd92460be4eee50122ec6` |
+| `82285827` | `trained-next-procedure-0.4.0+f24b540b` | 6067 | 680 | `f24b540b4ff7ae6f15d1926dda7718d9b1f2304d41a8a7f866c1de4320e6f46a` | `cfdd684974ba365e7c0b3250ac91d81ccc5ece0c4b28b4823d8821533d97e4df` |
+| `03d9672a` | `trained-next-procedure-0.4.0+5ea80067` | 6278 | 376 | `5ea80067c8a8ba11d6e85841ec22773a2fafc4bfeb11364be2707296d676a670` | `9c8c92d69f36d41600d3457cd2f095cb0b11b112029e196d960f18ed1014bfca` |
+| `2b1d4910` | `trained-next-procedure-0.4.0+fcd5f481` | 2936 | 205 | `fcd5f48140202be55b29731ba6556f1f836ea784cae2e48f083790e43e4d8e82` | `665c1442c0e5d387ace015dea1b30545ae6d039dd997c279f8e5006bce0a1ea8` |
+
+As métricas internas dos manifests não decidem nada, pelo item 6, e não entram neste registro.
+
+A medição, por clínica. M e B levam os acertos sobre as unidades entre parênteses. Cada versão traz
+o B do próprio build: a v0.2, o do build `v2`; a v0.3 e a v0.4, o do build `v3`, da mesma
+execução. A v0.4 é o modelo treinado.
+
+| Clínica | Versão | M | B | M ÷ B | `low_confidence` (modelo / baseline) |
+|---|---|---|---|---|---|
+| `b72fe6f5` | v0.2 | 0,4849 (707/1458) | 0,4664 (680/1458) | 1,0397 | 749 / 162 |
+| `b72fe6f5` | v0.3 | 0,5021 (732/1458) | 0,4664 (680/1458) | 1,0765 | 738 / 162 |
+| `b72fe6f5` | v0.4 | 0,5082 (741/1458) | 0,4664 (680/1458) | 1,0897 | 351 / 162 |
+| `2203229e` | v0.2 | 0,6333 (475/750) | 0,6147 (461/750) | 1,0304 | 345 / 81 |
+| `2203229e` | v0.3 | 0,6760 (507/750) | 0,6147 (461/750) | 1,0998 | 300 / 81 |
+| `2203229e` | v0.4 | 0,6707 (503/750) | 0,6147 (461/750) | 1,0911 | 196 / 81 |
+| `1f82d1e4` | v0.2 | 0,8576 (584/681) | 0,8399 (572/681) | 1,0210 | 384 / 88 |
+| `1f82d1e4` | v0.3 | 0,8664 (590/681) | 0,8399 (572/681) | 1,0315 | 317 / 88 |
+| `1f82d1e4` | v0.4 | 0,8605 (586/681) | 0,8399 (572/681) | 1,0245 | 219 / 88 |
+| `07a13391` | v0.2 | 0,7729 (769/995) | 0,7397 (736/995) | 1,0448 | 367 / 125 |
+| `07a13391` | v0.3 | 0,7719 (768/995) | 0,7397 (736/995) | 1,0435 | 358 / 125 |
+| `07a13391` | v0.4 | 0,7729 (769/995) | 0,7397 (736/995) | 1,0448 | 201 / 125 |
+| `8abfe7af` | v0.2 | 0,6104 (951/1558) | 0,6207 (967/1558) | 0,9835 | 465 / 159 |
+| `8abfe7af` | v0.3 | 0,6309 (983/1558) | 0,6207 (967/1558) | 1,0165 | 355 / 159 |
+| `8abfe7af` | v0.4 | 0,6399 (997/1558) | 0,6207 (967/1558) | 1,0310 | 180 / 159 |
+| `82285827` | v0.2 | 0,5389 (596/1106) | 0,4439 (491/1106) | 1,2138 | 899 / 108 |
+| `82285827` | v0.3 | 0,5552 (614/1106) | 0,4439 (491/1106) | 1,2505 | 791 / 108 |
+| `82285827` | v0.4 | 0,5280 (584/1106) | 0,4439 (491/1106) | 1,1894 | 395 / 108 |
+| `03d9672a` | v0.2 | 0,5648 (706/1250) | 0,5712 (714/1250) | 0,9888 | 579 / 161 |
+| `03d9672a` | v0.3 | 0,5528 (691/1250) | 0,5712 (714/1250) | 0,9678 | 526 / 161 |
+| `03d9672a` | v0.4 | 0,5520 (690/1250) | 0,5712 (714/1250) | 0,9664 | 267 / 161 |
+| `2b1d4910` | v0.2 | 0,7988 (548/686) | 0,7362 (505/686) | 1,0851 | 460 / 91 |
+| `2b1d4910` | v0.3 | 0,8017 (550/686) | 0,7362 (505/686) | 1,0891 | 404 / 91 |
+| `2b1d4910` | v0.4 | 0,8090 (555/686) | 0,7362 (505/686) | 1,0990 | 299 / 91 |
+
+**B dos dois builds.** O B do build `v2` e o do build `v3` são iguais em todas as 8 clínicas, nos
+acertos e no `low_confidence` do baseline, como no 0024. Não há diferença a registrar como
+limitação. O critério usa o B do build `v3`.
+
+A v0.4 contra a regra servida hoje, por clínica, e o hit@3 dela sem o filtro do par divulgável do
+item 5, que é só leitura e não decide nada, pelo item 8:
+
+| Clínica | M ÷ M_v0.3 | hit@3 sem o filtro do par (só leitura) |
+|---|---|---|
+| `b72fe6f5` | 1,0123 | 0,5082 (741/1458) |
+| `2203229e` | 0,9921 | 0,6707 (503/750) |
+| `1f82d1e4` | 0,9932 | 0,8605 (586/681) |
+| `07a13391` | 1,0013 | 0,7729 (769/995) |
+| `8abfe7af` | 1,0142 | 0,6399 (997/1558) |
+| `82285827` | 0,9511 | 0,5280 (584/1106) |
+| `03d9672a` | 0,9986 | 0,5520 (690/1250) |
+| `2b1d4910` | 1,0091 | 0,8090 (555/686) |
+
+O hit@3 sem o filtro do par é igual ao servido nas 8 clínicas, nos acertos, inclusive na
+`03d9672a`, com 690 de 1250. Nesta massa, o filtro não custou acerto nenhum ao modelo.
+
+Pelo item 1 do 0023, com oito clínicas avaliáveis, o p10 de cada medida é o menor valor dela. O
+p10 de M ÷ B e o de M ÷ M_v0.3 são os que o comando de avaliação imprime. O p10 do hit@3 foi
+calculado pelo nearest-rank sobre os hit@3 do relatório.
+
+| Medida | v0.4, semente 202 |
+|---|---|
+| (b) M ÷ B no p10, corte `≥ 0.97`, M e B do build `v3` | 0,9664 (`03d9672a`), reprova |
+| Clínicas avaliáveis abaixo do baseline | `03d9672a` |
+| (a) Captura no p10, corte `≥ 0.50` | pendente do oráculo |
+| **Desfecho pelo item 1 do 0023** | **pendente do oráculo** |
+| Serving, item 8: M ÷ M_v0.3 no p10, corte `≥ 0.97` | 0,9511 (`82285827`), reprova |
+| Reportado: M ÷ B no p10 contra 1,3 | 0,9664, abaixo |
+| Reportado: hit@3 no p10 contra 0,70 | 0,5082 (`b72fe6f5`), abaixo, calculado |
+| Reportado: M ÷ O por clínica | pendente do oráculo |
+
+Os reportados não decidem nada, pelo item 1 do 0023.
+
+**O que já está medido, sem o oráculo:**
+
+- **O "não perder" reprova.** O p10 de M ÷ B é 0,9664, na `03d9672a`, abaixo de 0,97. O aceite do
+  item 1 do 0023 pede as duas medidas ao mesmo tempo, e por isso a v0.4 não é aprovada na massa
+  202, qualquer que seja a captura. O desfecho formal, reprovada ou, com menos de três clínicas
+  elegíveis, não avaliada, sai com o oráculo.
+- **A condição de serving do item 8 reprova.** O p10 de M ÷ M_v0.3 é 0,9511, na `82285827`, abaixo
+  de 0,97, com M e M_v0.3 da mesma execução. Pelo item 7, o padrão continua `rule`.
+- **A v0.3, na mesma execução,** tem o menor M ÷ B também na `03d9672a`, com 0,9678, abaixo de
+  0,97, calculado pelo nearest-rank sobre as razões do relatório. É leitura: a tentativa da v0.3 foi
+  a da massa 201, e ela não é julgada aqui.
+- **A v0.2** entra só como comparação. No build `v2`, o p10 de M ÷ B que o comando imprime é
+  0,9835, com a `8abfe7af` e a `03d9672a` abaixo do baseline.
+
+O comando de avaliação imprime, sobre as 8 clínicas, o gate do item 7 do 0020, reprovado, com p10
+em 0,9664, todas abaixo de 1,3 e a `03d9672a` abaixo do baseline, e o "não perder para a v0.3",
+reprovado, com p10 em 0,9511 e a `82285827` abaixo do corte.
+
+#### Desvios de procedimento
+
+- **Builds por clínica.** O build em T foi feito clínica a clínica, com `--clinic`, para cada uma
+  das 8, nas duas contagens, e não numa chamada só sobre a base inteira, como nas medições do 0023
+  e do 0024. A data e as clínicas são as mesmas, e as unidades e o B bateram nas 8, nos dois builds.
+  Que o build por clínica materialize o mesmo agregado que o da base inteira não foi conferido à
+  parte.
+- **A v0.2 fora da árvore da branch.** A v0.2 rodou de uma worktree destacada no commit `c7bb317`,
+  com o ambiente Python atual da branch, e não com um ambiente montado do lock daquele commit. O
+  código é o que a mediu no 0023; o interpretador e as bibliotecas instaladas são os da branch. O
+  `poetry.lock` do `4f78baf` só acrescenta pacotes ao do `c7bb317`, sem mudar versão nenhuma travada
+  nele.
+- **As métricas internas dos manifests lidas.** O passo 4 do item 9 emendado manda ler do treino só
+  quantas clínicas ficaram com artefato. O implementador deste registro leu as `in_sample_metrics`
+  dos 8 manifests ao listar os campos deles para montar a tabela de artefatos, entre 10:08 e 10:10,
+  pelos horários do registro dos insumos e do primeiro arquivo de sondagem. A leitura aconteceu
+  depois de os relatórios terem sido abertos no passo 6 e foi inadvertida. Não teve efeito: as
+  métricas internas não decidem nada, pelo item 6, não entram neste registro, e foram vistas com M e
+  B já fixados nos relatórios.
+
+#### Arquivos da medição
+
+Os arquivos da medição ficam fora do git, como evidência local. O que o git guarda são os sha256:
+
+| Arquivo | sha256 |
+|---|---|
+| SQL da massa 202 | `8005c5c7f11dad4ac7d02d2dfdcc7b82a92a46a07a7699e636463862e319a74a` |
+| Relatório da v0.2 | `15a5a01e336246dde192c5810ebb9b7b7201ac2e43618dfe1075b946355b28d3` |
+| Relatório do modelo treinado, da v0.3 e da popularidade | `509da3ba2d5dcd28029dd246246b266b9a5a89dc0fa9ce784a957e0b9c472979` |
+| Oráculo da massa 202 | `60afb65f0711af56a356023598b4dd0765415bf5f92564a3e5b44c3812da4941` |
+
+O arquivo do oráculo da massa 202 foi gravado pelo gerador e não foi aberto antes deste registro.
+O sha256 dele foi calculado sem abri-lo, e é a prova de que o oráculo aberto depois do commit é o
+mesmo gerado com a massa.
+
+#### Pendente do oráculo
+
+Entram nesta seção por emenda, depois do commit deste registro, pelo passo 8 do item 9:
+
+- **a captura:** O, P, O − P, a elegibilidade, a captura, M ÷ O e o oráculo (ii) de cada clínica, e
+  o p10 da captura;
+- **o desfecho formal** pelo item 1 do 0023;
+- **o viés por faixa** do item 11. O hit@3 por faixa está no relatório e não é transcrito aqui;
+- **a propensão** do item 10.
