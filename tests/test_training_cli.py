@@ -398,3 +398,49 @@ def test_cada_clinica_tem_o_seu_diretorio_e_um_artefato_so_com_o_dado_dela(
         manifest_de(tmp_path, CLINICA_A)["model_version"]
         != manifest_de(tmp_path, CLINICA_B)["model_version"]
     )
+
+
+def test_ajuda_sai_com_0_e_imprime_o_uso_so_na_saida_padrao() -> None:
+    fonte = fonte_de(dados_da_clinica(CLINICA_A))
+    saida, erro = io.StringIO(), io.StringIO()
+
+    codigo = run(
+        ["--help"],
+        settings=Settings(_env_file=None),
+        source_factory=fabrica_de(fonte),
+        stdout=saida,
+        stderr=erro,
+    )
+
+    assert codigo == EXIT_OK
+    assert saida.getvalue().startswith("usage: python -m app.training")
+    assert "--feature-date AAAA-MM-DD" in saida.getvalue()
+    assert erro.getvalue() == ""
+    assert fonte.chamadas_propensao == []
+    assert fonte.chamadas_sequencias == []
+
+
+def test_argumento_invalido_sai_com_uso_e_a_mensagem_do_argparse_so_no_erro(
+    tmp_path: Path,
+) -> None:
+    fonte = fonte_de(dados_da_clinica(CLINICA_A))
+    saida, erro = io.StringIO(), io.StringIO()
+    argv = argumentos(CLINICA_A, saida=tmp_path / "out")
+    argv[argv.index("--feature-date") + 1] = "20260418"
+
+    codigo = run(
+        argv,
+        settings=Settings(_env_file=None),
+        source_factory=fabrica_de(fonte),
+        stdout=saida,
+        stderr=erro,
+    )
+
+    assert codigo == EXIT_USAGE
+    assert saida.getvalue() == ""
+    assert erro.getvalue().startswith("usage: python -m app.training")
+    assert (
+        "python -m app.training: error: argument --feature-date: "
+        "data fora do formato AAAA-MM-DD: '20260418'"
+    ) in erro.getvalue()
+    assert fonte.chamadas_propensao == []
