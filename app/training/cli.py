@@ -40,7 +40,7 @@ from app.training import (
     EXIT_SINGLE_CLASS,
     EXIT_USAGE,
 )
-from app.training.artifact import write_artifact
+from app.training.artifact import OutputDirectoryTakenError, write_artifact
 from app.training.dataset import build_training_set
 from app.training.train import (
     BelowMinimumUnitsError,
@@ -54,10 +54,6 @@ MAX_SEED = 2**32 - 1
 SourceFactory = Callable[[Settings], AbstractAsyncContextManager[AggregateSource]]
 
 logger = logging.getLogger(__name__)
-
-
-class OutputDirectoryTakenError(RuntimeError):
-    """O diretório de saída da clínica já existe, e o comando não sobrescreve artefato."""
 
 
 _CLINIC_FAILURES: tuple[tuple[type[Exception], int, str], ...] = (

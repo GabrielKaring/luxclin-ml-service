@@ -16,11 +16,11 @@ from sklearn.linear_model import LogisticRegression
 from threadpoolctl import threadpool_limits
 
 from app.models.propensity import AgeBand
+from app.services.next_procedure_service import TOP_K
 from app.services.next_procedure_vector import feature_column_names
 from app.training.dataset import TrainingSet
 
 MINIMUM_TRAINING_UNITS = 300
-TOP_K = 3
 
 ALGORITHM = "logreg"
 HYPERPARAMETERS: dict[str, Any] = {

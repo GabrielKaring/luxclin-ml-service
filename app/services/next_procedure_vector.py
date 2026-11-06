@@ -6,13 +6,10 @@ item 3 emendado; ADR 0003).
 
 from collections.abc import Sequence
 
-from app.core.config import DEFAULT_AGE_BANDS, parse_age_bands
 from app.models.features import FeatureValues
 from app.models.propensity import AgeBand
-from app.services.cohort import AGE_FEATURE, band_containing
-from app.services.next_procedure_service import last_procedure_of
+from app.services.cohort import AGE_FEATURE, matching_band
 
-_DEFAULT_AGE_BANDS = tuple(parse_age_bands(DEFAULT_AGE_BANDS))
 _NO_AGE_BAND = "none"
 
 
@@ -50,26 +47,9 @@ def feature_vector(
 
 
 def age_band_of(values: FeatureValues, age_bands: Sequence[AgeBand]) -> str | None:
-    """O rótulo da faixa que a idade do snapshot casa, ou nulo quando não casa nenhuma."""
-    band = band_containing(values.get(AGE_FEATURE), list(age_bands))
-    return band.label if band is not None else None
+    """O rótulo da faixa que a idade do snapshot casa, ou nulo quando não casa nenhuma.
 
-
-def build_feature_vector(
-    values: FeatureValues,
-    catalog: Sequence[str],
-    *,
-    age_bands: Sequence[AgeBand] = _DEFAULT_AGE_BANDS,
-) -> list[float]:
-    """O vetor do snapshot: a faixa da idade e o último procedimento pela regra da rota.
-
-    Do snapshot só se leem a idade e as chaves que escolhem o último procedimento; qualquer outra
-    chave é ignorada.
+    Não avisa da idade fora da faixa possível: quem lê o snapshot na entrada da rota já avisou.
     """
-    last = last_procedure_of(values)
-    return feature_vector(
-        age_band_of(values, age_bands),
-        last.procedure_id if last is not None else None,
-        catalog,
-        age_bands=age_bands,
-    )
+    band = matching_band(values.get(AGE_FEATURE), list(age_bands))
+    return band.label if band is not None else None

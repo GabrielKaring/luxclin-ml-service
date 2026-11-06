@@ -1,7 +1,7 @@
 from datetime import date
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, NonNegativeInt, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.features import FeatureValues
 from app.models.next_procedure import MAX_HORIZON_DAYS
@@ -66,7 +66,7 @@ class BandHits(BaseModel):
     label: str
     evaluated_units: int = Field(ge=0)
     model_hits: int = Field(ge=0)
-    compared_hits: list[NonNegativeInt]
+    compared_hits: list[Annotated[int, Field(ge=0)]]
     baseline_hits: int = Field(ge=0)
 
 

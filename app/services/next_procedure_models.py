@@ -32,6 +32,7 @@ from app.services.cohort import is_allowed_for, require_compatible_axes
 from app.services.feature_service import SnapshotIdentityMismatchError
 from app.services.next_procedure_service import (
     MODEL_VERSION,
+    TOP_K,
     NextProcedureSource,
     ProcedureHistory,
     ServedSuggestions,
@@ -42,14 +43,12 @@ from app.services.next_procedure_service import (
 )
 from app.services.next_procedure_vector import (
     age_band_of,
-    build_feature_vector,
     feature_column_names,
     feature_vector,
 )
 
 logger = logging.getLogger(__name__)
 
-_LIST_LENGTH = 3
 _SHA256_HEX_LENGTH = 64
 
 
@@ -136,15 +135,6 @@ class TrainedModel:
                 "A fonte devolveu snapshot que não corresponde ao modelo servido."
             )
 
-    def ranking(
-        self, values: FeatureValues, age_bands: Sequence[AgeBand]
-    ) -> list[tuple[str, float]]:
-        """O catálogo inteiro por probabilidade decrescente, e no empate pelo menor id.
-
-        Procedimento do catálogo que nunca foi rótulo não é classe do modelo e fica com zero.
-        """
-        return self._ranked(build_feature_vector(values, self.catalog, age_bands=age_bands))
-
     def ranking_after(
         self, values: FeatureValues, age_bands: Sequence[AgeBand], last: ProcedureHistory
     ) -> list[tuple[str, float]]:
@@ -201,7 +191,7 @@ class TrainedModel:
         for procedure_id, probability in self.ranking_after(
             snapshot.values, settings.age_bands, last
         ):
-            if len(suggestions) == _LIST_LENGTH:
+            if len(suggestions) == TOP_K:
                 break
             pair = await cohorts.pair_for(procedure_id)
             if pair is None:
@@ -413,6 +403,10 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
             raise InconsistentArtifactError("Artefato em diretório que não é de uma clínica.")
         tenant_root = directory.resolve()
         manifest = _read_manifest(_inside(tenant_root, manifest_path), tenant_id)
+        if manifest["tenant_id"] != tenant_id:
+            raise InconsistentArtifactError(
+                f"O manifest no diretório de {tenant_id} é do artefato de outra clínica."
+            )
         feature_date = _feature_date_of(manifest, tenant_id)
         if manifest["model_version"] != model_version_for(manifest["model_sha256"]):
             raise InconsistentArtifactError(
@@ -434,7 +428,7 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
             training_units=manifest["training_units"],
             estimator=estimator,
         )
-    _reject_shared_identity(trained)
+    _reject_shared_version(trained)
     for tenant_id, model in trained.items():
         logger.info(
             "Modelo do próximo procedimento carregado: tenant_id=%s model_version=%s "
@@ -457,6 +451,7 @@ def _inside(root: Path, path: Path) -> Path:
 
 
 _MANIFEST_FIELDS: dict[str, type] = {
+    "tenant_id": str,
     "model_version": str,
     "model_sha256": str,
     "feature_version": str,
@@ -509,20 +504,16 @@ def _load_estimator(path: Path, tenant_id: str, manifest: dict[str, Any]) -> Any
     return estimator
 
 
-def _reject_shared_identity(trained: Mapping[str, TrainedModel]) -> None:
-    """Cada clínica tem o próprio artefato, e cada artefato o próprio `model_version`.
+def _reject_shared_version(trained: Mapping[str, TrainedModel]) -> None:
+    """Cada artefato tem o próprio `model_version`.
 
-    O mesmo sha256 em duas clínicas é o modelo de uma servindo a outra; o mesmo `model_version` com
-    sha256 diferentes são dois artefatos indistinguíveis na resposta (ADR 0025, itens 6 e 7).
+    O mesmo `model_version` em duas clínicas são dois artefatos indistinguíveis na resposta, seja o
+    mesmo modelo copiado, seja o prefixo do sha256 repetido (ADR 0025, itens 6 e 7).
     """
     versions: set[str] = set()
-    hashes: set[str] = set()
     for model in trained.values():
-        if model.model_sha256 in hashes:
-            raise InconsistentArtifactError("O mesmo artefato em duas clínicas.")
         if model.model_version in versions:
             raise InconsistentArtifactError(
-                f"Dois artefatos diferentes com o model_version {model.model_version}."
+                f"Dois artefatos com o mesmo model_version {model.model_version}."
             )
-        hashes.add(model.model_sha256)
         versions.add(model.model_version)

@@ -271,7 +271,7 @@ intervalo p25–p75.
 - a docstring de `ProcedureTransition`, em `app/models/next_procedure.py:13-17`, que descreve o
   `patients_count` "dentro do horizonte", o `band_count` "depois do primeiro atendimento" e os
   dias "entre a primeira X e a primeira Y seguinte". Ela passa a descrever as contagens do item 2;
-- a docstring de `_lift`, em `app/services/next_procedure_service.py:449`, que compara com "a
+- a docstring de `_lift`, em `app/services/next_procedure_service.py:526`, que compara com "a
   chance de qualquer paciente da faixa fazer Y": passa a ser a de ter Y no atendimento seguinte a
   um dia qualquer;
 - o README, nas linhas 168 a 176: a versão `age-band-sequence-0.2.0`, a `confidence` como "a

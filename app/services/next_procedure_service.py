@@ -30,6 +30,7 @@ from app.services.cohort import (
     configured_band,
     is_allowed_for,
     is_below_minimum_age,
+    matching_band,
     reject_diverged_aggregate,
     require_compatible_axes,
 )
@@ -47,12 +48,12 @@ logger = logging.getLogger(__name__)
 
 MODEL_VERSION = "age-band-sequence-0.3.0"
 SEQUENCES_FEATURE_VERSION = "v3"
+TOP_K = 3
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _DAYS_SINCE_LAST_KEY = re.compile(rf"procedure_({_UUID})_days_since_last")
 _COUNT_KEY = "procedure_{}_count_lifetime"
 _MAX_PLAUSIBLE_DAYS_SINCE = MAX_PLAUSIBLE_AGE * 366
-_FULL_LIST_LENGTH = 3
 
 
 class ProcedureSequenceNotFoundError(RuntimeError):
@@ -118,8 +119,14 @@ async def get_patient_next_procedure(
     client_id: str,
     feature_date: date | None = None,
     model: "NextProcedureModel | None" = None,
+    *,
+    warn_implausible_age: bool = True,
 ) -> PatientNextProcedure:
-    """Sugere o próximo procedimento da paciente pelo modelo dado, ou pela regra sem modelo."""
+    """Sugere o próximo procedimento da paciente pelo modelo dado, ou pela regra sem modelo.
+
+    Sem `warn_implausible_age`, a idade fora da faixa possível não é avisada de novo: é para quem
+    serve o mesmo snapshot por mais de um modelo e já avisou no primeiro.
+    """
     reject_future_date(feature_date)
     snapshot = await source.fetch_snapshot(
         tenant_id=tenant_id, client_id=client_id, feature_date=feature_date
@@ -131,7 +138,11 @@ async def get_patient_next_procedure(
     model_version = model.model_version if model is not None else MODEL_VERSION
     age = age_of(snapshot)
     below_minimum_age = is_below_minimum_age(age, settings.propensity_min_age)
-    band = band_containing(age, settings.age_bands)
+    band = (
+        band_containing(age, settings.age_bands)
+        if warn_implausible_age
+        else matching_band(age, settings.age_bands)
+    )
     last = last_procedure_of(snapshot.values)
     served = NOTHING_SERVED
     if last is not None and not below_minimum_age:
@@ -192,7 +203,7 @@ async def rule_suggestions(
     suggestions = _suggestions_from(
         snapshot, aggregate, settings, last=last, band=band, served_band=served_band
     )
-    if served_band is not None and len(suggestions) < _FULL_LIST_LENGTH:
+    if served_band is not None and len(suggestions) < TOP_K:
         suggestions += await _general_completion(
             source,
             snapshot,
@@ -306,7 +317,7 @@ def last_procedure_of(values: FeatureValues) -> ProcedureHistory | None:
         match = _DAYS_SINCE_LAST_KEY.fullmatch(key)
         if match is None or value is None:
             continue
-        if not is_plausible_days_since(value):
+        if not _is_plausible_days_since(value):
             discarded += 1
             continue
         procedure_id = match[1]
@@ -314,7 +325,7 @@ def last_procedure_of(values: FeatureValues) -> ProcedureHistory | None:
             ProcedureHistory(
                 procedure_id=procedure_id,
                 raw_days_since=value,
-                count=count_of(values, procedure_id),
+                count=_count_of(values, procedure_id),
             )
         )
     if discarded:
@@ -330,13 +341,13 @@ def last_procedure_of(values: FeatureValues) -> ProcedureHistory | None:
     )
 
 
-def count_of(values: FeatureValues, procedure_id: str) -> float:
+def _count_of(values: FeatureValues, procedure_id: str) -> float:
     """Quantas vezes a paciente fez o procedimento; ausente ou não finito conta como nenhuma."""
     count = values.get(_COUNT_KEY.format(procedure_id))
     return count if count is not None and math.isfinite(count) else 0.0
 
 
-def is_plausible_days_since(value: float) -> bool:
+def _is_plausible_days_since(value: float) -> bool:
     """Finito, não negativo e dentro de uma vida inteira."""
     return math.isfinite(value) and 0 <= value <= _MAX_PLAUSIBLE_DAYS_SINCE
 

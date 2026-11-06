@@ -32,6 +32,7 @@ from app.services.next_procedure_models import (
     TrainedModel,
 )
 from app.services.next_procedure_service import (
+    TOP_K,
     NextProcedureSource,
     get_patient_next_procedure,
     last_procedure_of,
@@ -41,7 +42,6 @@ from app.services.propensity_service import PropensitySource, get_patient_propen
 logger = logging.getLogger(__name__)
 
 MIN_EVALUABLE_UNITS = 30
-TOP_K = 3
 GATE_PERCENTILE = 10
 GATE_THRESHOLD = 1.3
 BASELINE_PARITY = 1.0
@@ -206,7 +206,7 @@ async def evaluate_clinic(
     Todos os modelos são medidos nas mesmas unidades, e a regra v0.3 sempre, para a razão sobre ela.
     """
     units = await source.fetch_evaluation_units(tenant_id=tenant_id, feature_date=feature_date)
-    require_matching_units(units, tenant_id=tenant_id, feature_date=feature_date)
+    _require_matching_units(units, tenant_id=tenant_id, feature_date=feature_date)
     models = selection.models_for(tenant_id)
     trained = selection.trained_for(tenant_id)
     measured = selection.names[0]
@@ -356,13 +356,20 @@ async def _evaluate_unit(
 ) -> None:
     """Serve a unidade por cada modelo e pelo baseline e conta os acertos nos três primeiros.
 
-    O modelo que serve mais de um nome, como a regra no recuo do treinado, é servido uma vez só.
+    O modelo que serve mais de um nome, como a regra no recuo do treinado, é servido uma vez só, e a
+    idade fora da faixa possível é avisada só pelo primeiro modelo servido.
     """
     served_by_model: dict[int, PatientNextProcedure] = {}
     for model in models.values():
         if id(model) not in served_by_model:
             served_by_model[id(model)] = await get_patient_next_procedure(
-                source, settings, tenant_id, unit.unit_id, feature_date, model=model
+                source,
+                settings,
+                tenant_id,
+                unit.unit_id,
+                feature_date,
+                model=model,
+                warn_implausible_age=not served_by_model,
             )
     served = {name: served_by_model[id(model)] for name, model in models.items()}
     if served[measured].last_procedure is None:
@@ -468,7 +475,7 @@ def _nearest_rank(count: int, percentile: int) -> int:
     return -(-count * percentile // 100)
 
 
-def require_matching_units(
+def _require_matching_units(
     units: EvaluationUnitsSnapshot, *, tenant_id: str, feature_date: date
 ) -> None:
     """Confere que as unidades são da clínica e do corte pedidos, sem escrever o valor recebido."""

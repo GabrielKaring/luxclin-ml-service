@@ -76,17 +76,22 @@ def is_below_minimum_age(age: float | None, minimum_age: int) -> bool:
 
 
 def band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
-    """Casa o valor como inteiro, porque as faixas são contíguas em inteiros, não em reais.
-
-    O valor é o limite inferior da faixa que `age_of` lê, não a idade em anos.
-    """
-    if age is None:
-        return None
-    if not math.isfinite(age) or not 0 <= age <= MAX_PLAUSIBLE_AGE:
+    """A faixa de `matching_band`, avisando quando o valor está fora da faixa possível."""
+    if age is not None and not _is_plausible_age(age):
         logger.warning(
             "A fonte devolveu %s fora da faixa possível: a recomendação cai no geral da clínica.",
             AGE_FEATURE,
         )
+    return matching_band(age, bands)
+
+
+def matching_band(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
+    """Casa o valor como inteiro, porque as faixas são contíguas em inteiros, não em reais.
+
+    O valor é o limite inferior da faixa que `age_of` lê, não a idade em anos. Fora da faixa
+    possível, não casa nenhuma.
+    """
+    if age is None or not _is_plausible_age(age):
         return None
     years = int(age)
     return next(
@@ -97,6 +102,10 @@ def band_containing(age: float | None, bands: list[AgeBand]) -> AgeBand | None:
         ),
         None,
     )
+
+
+def _is_plausible_age(age: float) -> bool:
+    return math.isfinite(age) and 0 <= age <= MAX_PLAUSIBLE_AGE
 
 
 def is_allowed_for(band: AgeBand | None, procedure: ClinicalAgeRestriction) -> bool:

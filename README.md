@@ -19,7 +19,7 @@ app/
   gateways/        # acesso a fonte externa, hoje a feature store
   training/        # comando de treino do modelo do próximo procedimento
   evaluation/      # comando da avaliação offline do próximo procedimento
-  models/          # schemas Pydantic e, adiante, modelos de ML
+  models/          # schemas Pydantic; os modelos de ML vivem em services/next_procedure_models.py e training/
 docs/arquitetura/  # padrões do serviço, com o porquê de cada decisão
 docs/adr/          # decisões de arquitetura versionadas
 scripts/dev/       # ferramentas só de desenvolvimento, fora da imagem
@@ -258,8 +258,8 @@ Com `trained`, os artefatos são carregados na subida, e o serviço **recusa sub
 - o sha256 do `model.joblib` diverge do manifest, ou o `model_version` não corresponde a ele;
 - as colunas gravadas não são as que as faixas de `ML_AGE_BANDS` configuradas dão, ou as classes do
   modelo divergem das do manifest;
-- o mesmo artefato aparece em duas clínicas, ou dois artefatos diferentes têm o mesmo
-  `model_version`.
+- o `tenant_id` do manifest falta ou difere do nome do subdiretório;
+- dois artefatos têm o mesmo `model_version`, o que inclui o mesmo artefato em duas clínicas.
 
 O diretório existente e vazio sobe e serve a regra a todas as clínicas, e o subdiretório sem
 `manifest.json` e sem `model.joblib`, como o de uma gravação interrompida, é ignorado. O log da
@@ -323,12 +323,14 @@ poetry run python -m app.training --feature-date 2026-04-18 --seed 2026 --out /t
 
 As clínicas são treinadas em sequência. O comando nunca sobrescreve nem apaga artefato: com
 `DIR/<tenant_id>/` já existente, a clínica sai antes de pedir dado, e retreinar exige um `--out`
-limpo. A gravação interrompida remove o que ela mesma escreveu.
+limpo. O diretório criado por outro treino enquanto este lê os agregados dá a mesma saída, e fica
+intocado. A gravação interrompida remove o que ela mesma escreveu.
 
 **O que grava.** Em `DIR/<tenant_id>/`, dois arquivos:
 
 - `model.joblib`, o estimador ajustado;
 - `manifest.json`, com:
+  - `tenant_id`, o da clínica, igual ao nome do diretório;
   - `model_version`, `trained-next-procedure-0.4.0+<sha8>`, com os oito primeiros caracteres do
     `model_sha256`;
   - `model_sha256`, o sha256 do `model.joblib` gravado;
@@ -481,22 +483,25 @@ unidade. Nada é gravado em arquivo. O relatório traz:
   `nao_avaliado`, com a linha `não se aplica: o modelo medido é a v0.3`;
 - **as limitações** dos ADRs 0021 e 0024, numa linha.
 
-Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de feature
-de idade ausente, que sai uma vez por resposta servida: em cada unidade sem a feature, uma vez por
-modelo servido e, na unidade avaliada, mais uma do baseline. Com `--verbose`, sai também o `INFO` de
-cada resposta servida, um por modelo servido e um do baseline por unidade avaliada, e um por modelo
-servido por unidade excluída por não ter último procedimento, além do de cada clínica avaliada e dos
-da carga dos artefatos. O modelo que serve mais de um nome, como a v0.3 no recuo da clínica sem
-artefato, é servido uma vez só por unidade. Também sai a linha `HTTP Request: GET <url> ...` do
-`httpx` a cada requisição à feature store, com a URL e os parâmetros dela, que levam a data, o
-procedimento e a `age_band`, mas nenhum dado de paciente. O `ML_LOG_LEVEL` não vale para o comando.
+Os logs vão para stderr, em JSON. Por padrão só sai `WARNING` ou acima. Isso inclui o aviso de
+feature de idade ausente, que sai uma vez por resposta servida: em cada unidade sem a feature, uma
+vez por modelo servido e, na unidade avaliada, mais uma do baseline. O aviso de idade fora da faixa
+possível sai uma vez por unidade pelos modelos, no primeiro servido, e mais uma do baseline e uma da
+quebra por faixa na unidade avaliada: `--model trained` não acrescenta nenhum. Com `--verbose`, sai
+também o `INFO` de cada resposta servida, um por modelo servido e um do baseline por unidade
+avaliada, e um por modelo servido por unidade excluída por não ter último procedimento, além do de
+cada clínica avaliada e dos da carga dos artefatos. O modelo que serve mais de um nome, como a v0.3
+no recuo da clínica sem artefato, é servido uma vez só por unidade. Também sai a linha
+`HTTP Request: GET <url> ...` do `httpx` a cada requisição à feature store, com a URL e os
+parâmetros dela, que levam a data, o procedimento e a `age_band`, mas nenhum dado de paciente. O
+`ML_LOG_LEVEL` não vale para o comando.
 
 **Códigos de saída:**
 
 | Código | Quando |
 | --- | --- |
 | `0` | O relatório saiu inteiro. Vale também para gate ou "não perder" reprovado ou não avaliado, porque o resultado é dado e não falha. |
-| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; falha da feature store; ou o limite de taxa (`429`) que continuou depois de `--rate-limit-retries` novas tentativas da mesma chamada, ou que pediu para esperar mais que o teto de 300 s, com a mensagem `Não é indisponibilidade: rode de novo mais tarde`. |
+| `1` | A avaliação parou e nenhum relatório saiu. O motivo vai para stderr com o `tenant_id` da clínica: T não materializado (`404`), com a instrução `rode ml:build-features --date=T`; resposta de outra clínica ou de outra data; snapshot com `feature_version` diferente da do artefato treinado; a fonte recusou o corte (`422`), com a mensagem `confira se T + horizon_days ≤ hoje e se o tenant é um UUID`; falha da feature store; ou o limite de taxa (`429`) que continuou depois de `--rate-limit-retries` novas tentativas da mesma chamada, ou que pediu para esperar mais que o teto de 300 s, com a mensagem `Não é indisponibilidade: rode de novo mais tarde`. |
 | `2` | Argumento ausente ou inválido, inclusive `--model trained` sem `--model-dir` e `--model-dir` sem `--model trained`, ou artefato recusado em `--model-dir`. Nada é pedido à feature store. |
 
 ## Massa de holdout para desenvolvimento
@@ -715,9 +720,9 @@ vazia deixa a detecção do próprio SDK, e o `traces_sample_rate` de `ML_TRACES
 
 Nenhum dado de paciente vai junto. Todo evento passa por hooks do serviço que tiram a requisição
 inteira, inclusive a URL, que leva o `client_id` no path, o usuário, as variáveis locais dos frames,
-o `data` dos spans e dos breadcrumbs e o nome da transação que não veio do template de uma rota. Nas
-`tags` e no `extra` só ficam `request_id` e `tenant_id`. Erro e transação do `/health` não são
-enviados. O detalhe está em [05-lgpd-e-logs.md](docs/arquitetura/05-lgpd-e-logs.md#a-segunda-saída-o-sentry),
+o `data` dos spans e dos breadcrumbs e o nome da transação cuja origem não é `route` nem `component`,
+isto é, que não veio de um template. Nas `tags` e no `extra` só ficam `request_id` e `tenant_id`.
+Erro e transação do `/health` não são enviados. O detalhe está em [05-lgpd-e-logs.md](docs/arquitetura/05-lgpd-e-logs.md#a-segunda-saída-o-sentry),
 e a decisão no [ADR 0027](docs/adr/0027-sentry-no-servico-de-ml.md). Em produção, o DSN entra no
 `ml.env` pelo secret `ML_ENV`, como as outras variáveis.
 

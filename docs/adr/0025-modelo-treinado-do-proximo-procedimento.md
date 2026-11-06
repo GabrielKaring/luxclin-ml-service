@@ -310,6 +310,7 @@ Cada clínica tem o seu, em `ML_NEXT_PROCEDURE_MODEL_DIR/<tenant_id>/`:
 
 - `model.joblib`, o modelo ajustado, com o padronizador quando há;
 - `manifest.json`, com:
+  - o `tenant_id` da clínica, igual ao nome do diretório;
   - `model_version`, na forma do item 7, o algoritmo, os hiperparâmetros e a semente;
   - T, os cortes de treino pedidos, os que entraram e os que foram registrados como suprimidos ou
     ausentes;
@@ -337,8 +338,8 @@ vetor seria montado com uma definição de feature que o modelo não conhece.
 O registro de artefatos é carregado na subida do serviço, e cada clínica carregada é declarada em
 log com o `model_version` e o sha256 do artefato, pelo item 4 do ADR
 [0005](0005-rastreabilidade-de-modelo.md). Um artefato presente e inconsistente, com manifest
-inválido, sha256 que não bate ou `model_version` que não corresponde ao sha256, **impede a
-subida**: é o caso que o item 4 do 0005 manda falhar cedo. A clínica **sem** artefato não é falha,
+inválido, `tenant_id` ausente ou diferente do nome do diretório, sha256 que não bate ou
+`model_version` que não corresponde ao sha256, **impede a subida**: é o caso que o item 4 do 0005 manda falhar cedo. A clínica **sem** artefato não é falha,
 e recai na v0.3 pelo item 7.
 
 **As métricas internas** do manifest são log-loss e hit@3 **sobre as próprias linhas de treino**,
@@ -669,9 +670,8 @@ histórico da paciente nesses cortes é muito menor que em T: a média de
 T. As contagens, os dias e os volumes do item 3 são aprendidos numa distribuição e aplicados em
 outra. No diagnóstico, o mesmo treino nos mesmos cortes, com o vetor reduzido a faixa, último
 procedimento e interação, ganhou do vetor inteiro nas 16 clínicas, de +0,0146 a +0,0929 no hit@3
-bruto. Os dois números estão na saída gravada do diagnóstico, em
-`.claude/state/cp6/diag/variants-output.txt`, fora do repositório. E o treino
-por corte vê, de cada paciente, uma transição por corte, a do corte para o primeiro retorno.
+bruto. Os dois números estão na saída gravada dos scripts de diagnóstico locais, fora do
+repositório, descritos aqui. E o treino por corte vê, de cada paciente, uma transição por corte, a do corte para o primeiro retorno.
 
 **Tabela 2: variantes por unidade, diagnóstico, top-3 bruto.** Todas com faixa, último
 procedimento e interação, logística sobre as unidades dos cortes:
@@ -786,8 +786,8 @@ O argumento para a lista bastar é que procedimento abaixo do piso de divulgaç�
 as transições dele também não seriam divulgadas, de modo que nada se perde que a v0.3 veria. Essa é
 uma premissa sobre o que o backend põe na lista, e não foi conferida deste lado: neste serviço, a
 supressão da propensão é pelo tamanho da coorte, e não por procedimento. O que foi conferido é a
-cobertura nas massas de desenvolvimento: nas 16 clínicas, um diagnóstico fora do repositório,
-`.claude/state/cp6/diag/catalog.py`, achou a lista `procedures` em T idêntica aos procedimentos
+cobertura nas massas de desenvolvimento: nas 16 clínicas, um script de diagnóstico local, fora do
+repositório, descrito aqui, achou a lista `procedures` em T idêntica aos procedimentos
 vistos nas unidades em T, e nenhum último procedimento fora dela. Isso não prova o caso abaixo do
 piso, porque as massas sintéticas não têm procedimento abaixo dele. O catálogo do modelo continua
 sendo o do item 3 emendado, a união dos X e dos Y das transições lidas.
