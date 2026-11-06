@@ -10,6 +10,7 @@ from app.core.errors import ErrorHandlingMiddleware
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.security import log_service_token_status
+from app.core.sentry import configure_sentry
 from app.gateways.feature_store import log_feature_store_token_status
 from app.services.next_procedure_models import load_next_procedure_models
 
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings)
+    configure_sentry(settings)
     log_service_token_status(settings)
     log_feature_store_token_status(settings)
     app = FastAPI(

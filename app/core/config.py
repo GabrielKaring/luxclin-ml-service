@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     environment: str = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    # Vazio desliga o Sentry: sem DSN, nenhum evento sai do processo.
+    sentry_dsn: str = ""
+    # Vazio deixa a release com a detecção do próprio SDK.
+    release: str = ""
+    traces_sample_rate: float = Field(default=0.2, ge=0, le=1)
     # O serviço nunca fala com o banco transacional do Laravel;
     # os dados chegam pela feature store / API interna.
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
