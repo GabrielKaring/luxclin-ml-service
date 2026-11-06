@@ -2,7 +2,8 @@
 
 - **Status:** Aceito, emendado em 2026-11-04 (ver item 5, "Referência de desenvolvimento" e
   "Tentativas") e em 2026-11-05 (ver item 5, "Tentativas", com o resultado da v0.3 e, numa segunda
-  emenda no mesmo dia, com o desenho da v0.4)
+  emenda no mesmo dia, com o desenho da v0.4) e em 2026-11-06 (ver item 5, "Tentativas", com o
+  desenho da v0.4 emendado antes da massa 202)
 - **Data:** 2026-11-04
 - **Atualiza:** o aceite das versões do próximo procedimento medidas em massa sintética pelo
   protocolo deste ADR. Para elas, o corte deixa de ser o gate de razão do item 7 do ADR
@@ -464,6 +465,10 @@ semente já existem.
   massa 202 existir: um modelo supervisionado treinado por clínica. O critério de aceite é o do
   item 1, sem mudança. O 0025 acrescenta, fora do aceite, uma condição para a versão aceita ser
   servida, e o item 9 dele diz como o passo 3 acima é cumprido, com dois builds em T, como na v0.3.
+  Em 2026-11-06, depois da medição nas massas 101 e 102 e antes de a massa 202 existir, o desenho
+  foi emendado no próprio 0025: o modelo passa a ser treinado nas transições do agregado
+  `procedure-sequences` em T, e não em unidades de cortes anteriores. A medição de desenvolvimento
+  que motivou a troca está na emenda. O critério de aceite e os dois builds em T não mudam.
   **Resultado:** ainda não medida.
 
 Restam duas tentativas, a v0.4, com a semente 202, e a v0.5, com a 203. Pelo item 5, a próxima

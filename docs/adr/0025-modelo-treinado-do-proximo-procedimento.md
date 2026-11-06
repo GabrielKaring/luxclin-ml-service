@@ -1,6 +1,7 @@
 # ADR 0025 — Próximo procedimento v0.4: um modelo supervisionado treinado por clínica
 
-- **Status:** Aceito
+- **Status:** Aceito, emendado em 2026-11-06 (ver "Emenda: a v0.4 treinada nas transições, refeita
+  antes da massa 202")
 - **Data:** 2026-11-05
 - **Atualiza:** para a rota do paciente servida pelo modelo treinado, e só para ela: o item 1 do
   ADR [0020](0020-modelo-de-proximo-procedimento-por-coorte.md), cuja `confidence` passa a ser a
@@ -575,3 +576,462 @@ resposta não muda, e a privacidade continua a do agregado; e o recuo para a v0.
   modelo vê uma mistura de perfis. Passar diz que o modelo recupera essa família de padrões pela
   aproximação da faixa, pelo item 6 do 0023, e não que ela é a de uma clínica real.
 - Valem as limitações da avaliação registradas no 0020, no 0021, no 0022, no 0023 e no 0024.
+
+## Emenda: a v0.4 treinada nas transições, refeita antes da massa 202
+
+**Data:** 2026-11-06
+
+O texto acima é o desenho decidido em 2026-11-05, antes do código e antes da massa 202, e fica como
+está. Em 2026-11-06, com o código desse desenho pronto, ele foi medido nas massas de
+desenvolvimento 101 e 102, e perdeu para a popularidade e para a v0.3. Esta emenda registra a
+medição, a causa medida e o desenho que a substitui. O desenho novo é fixado e commitado **antes**
+de a massa da semente 202 ser gerada, e é ele, e não o de 2026-11-05, que a tentativa 2 do 0023
+mede.
+
+**O que esta emenda quebra, e o que ela não quebra.** O item 4 dizia que os hiperparâmetros não
+mudariam depois das medições do desenvolvimento, que escolheriam só o algoritmo. Esta emenda muda
+mais do que isso: o exemplo de treino, os dados, as features e o algoritmo, e escolhe o `C` por
+medição. A promessa do item 4 não é cumprida, e isso fica dito aqui. A proteção que o 0023 exige
+continua: pelo item 5 do 0023, a tentativa parte do desenvolvimento, nas massas 101 e 102, que
+existem para isso, e a massa da tentativa não entra no desenho. Nada da massa 201 entra além do
+que o 0024 já registrou, e a 202 não existe. Depois que ela existir, nada deste desenho muda.
+
+### A medição de desenvolvimento
+
+**Medição de desenvolvimento, não vale como aceite.** Recorte e versões, comuns a tudo o que segue:
+
+- **Massas:** as 101 e 102 do 0023, com T = 2026-04-18, `horizon_days` 180 e desfecho em
+  `(2026-04-18, 2026-10-15]`.
+- **Código:** o backend `luxclin-backend` na `develop`, commit `a387c57`, com a contagem `v3`; este
+  serviço no commit `e4df465`, com o desenho de 2026-11-05 implementado. Semente `2026`.
+- **Cortes de treino materializados:** os quatro do item 1, 2025-10-20, 2025-09-20, 2025-08-21 e
+  2025-07-22, e, só para o diagnóstico abaixo, mais nove, de 2025-10-05 a 2025-04-23. As nove datas
+  extras não ficam a 15 dias umas das outras: o que vai de 15 em 15 dias, de T − 180 a T − 360, é o
+  conjunto dos treze cortes.
+- **O oráculo** das duas massas é o já lido na "Referência de desenvolvimento" do 0023, de onde vêm
+  O e P das capturas abaixo.
+
+**Duas origens de número, que não se misturam.** A medição do desenho de 2026-11-05, na tabela 1,
+saiu do **comando de avaliação** deste serviço, com o filtro do par divulgável do item 5: os hit@3,
+as razões por clínica e os p10 das duas massas juntas são os do relatório dele. Os p10 por massa
+foram calculados pelo nearest-rank sobre as razões do relatório, e as capturas são **derivadas**,
+com o M e o B de quatro casas do comando e o O e o P do 0023. Todo o resto, nas tabelas 2 e 3,
+saiu de **diagnósticos** feitos fora do repositório, sobre as mesmas unidades em T: o hit@3 ali é o
+do **top-3 bruto** do modelo, sem o filtro do par, e sem a guarda de convergência. Os diagnósticos também não seguem todos os detalhes do desenho novo: a lista dos X
+lidos e o catálogo deles vieram das unidades em T, e não do agregado de propensão do item 1
+emendado, e o `max_iter` foi 3000. O hit@3 do desenho novo nas massas 101 e 102 **vai ser refeito
+pelo comando de avaliação**, com o filtro, depois do código deste desenho e antes da massa 202, com
+a regra do item 9 ajustado. Os números de diagnóstico abaixo explicam a decisão, e não são
+resultado do modelo servido.
+
+**Tabela 1: o desenho de 2026-11-05, logística, pelo comando de avaliação.** M é o modelo treinado
+com o filtro do par, B a popularidade, M_v0.3 a regra do 0024, e "M sem filtro" a leitura do item 8.
+A captura só sai nas elegíveis do 0023.
+
+| Massa | Clínica | M | B | M_v0.3 | M sem filtro | M ÷ B | M ÷ M_v0.3 | Captura |
+|---|---|---|---|---|---|---|---|---|
+| 101 | `9d5ffbf8` | 0,5423 | 0,5456 | 0,6068 | 0,5365 | 0,9940 | 0,8938 | −0,0490 |
+| 101 | `3231da22` | 0,7143 | 0,7414 | 0,7424 | 0,7143 | 0,9634 | 0,9621 | — |
+| 101 | `57803303` | 0,7882 | 0,7767 | 0,7996 | 0,7882 | 1,0148 | 0,9857 | 0,1355 |
+| 101 | `6b2df2d8` | 0,5644 | 0,6000 | 0,6626 | 0,5644 | 0,9407 | 0,8519 | −0,6781 |
+| 101 | `fd5ad040` | 0,3833 | 0,3801 | 0,4406 | 0,3833 | 1,0084 | 0,8698 | 0,0241 |
+| 101 | `6e0e73b5` | 0,5386 | 0,6084 | 0,6157 | 0,5386 | 0,8852 | 0,8747 | — |
+| 101 | `7a9a7457` | 0,5365 | 0,4565 | 0,5672 | 0,5365 | 1,1753 | 0,9460 | 0,4905 |
+| 101 | `3f226d72` | 0,6921 | 0,6344 | 0,7106 | 0,6921 | 1,0908 | 0,9739 | 0,5912 |
+| 102 | `ac61fba4` | 0,6635 | 0,6823 | 0,7064 | 0,6635 | 0,9725 | 0,9393 | — |
+| 102 | `946415d8` | 0,6079 | 0,6705 | 0,6601 | 0,6067 | 0,9066 | 0,9209 | — |
+| 102 | `bfd2fbc2` | 0,5917 | 0,6045 | 0,6140 | 0,5885 | 0,9789 | 0,9637 | — |
+| 102 | `23a72d66` | 0,6140 | 0,6244 | 0,6414 | 0,6117 | 0,9834 | 0,9572 | — |
+| 102 | `1473bddd` | 0,6938 | 0,7461 | 0,7361 | 0,6915 | 0,9299 | 0,9425 | — |
+| 102 | `b6660f04` | 0,6277 | 0,6455 | 0,6531 | 0,6277 | 0,9724 | 0,9611 | −0,3032 |
+| 102 | `96cee06a` | 0,5713 | 0,5374 | 0,6196 | 0,5713 | 1,0629 | 0,9220 | 0,2892 |
+| 102 | `b723d0c0` | 0,4764 | 0,4800 | 0,5840 | 0,4740 | 0,9924 | 0,8157 | −0,0274 |
+
+| p10, nearest-rank | Massa 101 | Massa 102 | As duas juntas |
+|---|---|---|---|
+| Captura, nas elegíveis | −0,6781 (n = 6) | −0,3032 (n = 3) | −0,6781 (n = 9) |
+| M ÷ B | 0,8852 | 0,9066 | 0,9066 |
+| M ÷ M_v0.3 | 0,8519 | 0,8157 | 0,8519 |
+
+O modelo fica abaixo da v0.3 nas 16 clínicas, e abaixo da popularidade em onze. Pela regra do item
+8, ele reprovaria no aceite e na condição de serving.
+
+**O gradient boosting não foi medido.** Os 16 artefatos foram treinados, mas a avaliação não
+terminou: o `predict_proba` por unidade consumiu cerca de 4,5 h de CPU com o OpenMP sem acabar, e,
+com `OMP_NUM_THREADS=1`, também não acabou antes de o desenho ser abandonado. A escolha entre os
+dois algoritmos do item 4 não chegou a ser feita.
+
+**A causa medida.** O desenho de 2026-11-05 treina em cortes de 180 a 270 dias antes de T, e o
+histórico da paciente nesses cortes é muito menor que em T: a média de
+`appointments_count_lifetime` das unidades servidas vai de 1,7 a 2,6 nos cortes, e de 4,4 a 4,7 em
+T. As contagens, os dias e os volumes do item 3 são aprendidos numa distribuição e aplicados em
+outra. No diagnóstico, o mesmo treino nos mesmos cortes, com o vetor reduzido a faixa, último
+procedimento e interação, ganhou do vetor inteiro nas 16 clínicas, de +0,0146 a +0,0929 no hit@3
+bruto. Os dois números estão na saída gravada do diagnóstico, em
+`.claude/state/cp6/diag/variants-output.txt`, fora do repositório. E o treino
+por corte vê, de cada paciente, uma transição por corte, a do corte para o primeiro retorno.
+
+**Tabela 2: variantes por unidade, diagnóstico, top-3 bruto.** Todas com faixa, último
+procedimento e interação, logística sobre as unidades dos cortes:
+
+- `bl_c4`: os quatro cortes do item 1, `C` 0,5;
+- `bl_c13`: treze cortes, de T − 180 a T − 360, de 15 em 15 dias, `C` 0,5;
+- `share_c13`: o `bl_c13` com, por procedimento, a fração dos atendimentos da paciente e o indicador
+  de nunca feito, que não crescem com o tamanho do histórico;
+- `bl_c13_C2`: o `bl_c13` com `C` 2.
+
+| Massa | Clínica | M_v0.3 | B | `bl_c4` | `bl_c13` | `share_c13` | `bl_c13_C2` |
+|---|---|---|---|---|---|---|---|
+| 101 | `9d5ffbf8` | 0,6068 | 0,5456 | 0,5618 | 0,5645 | 0,5443 | 0,5658 |
+| 101 | `3231da22` | 0,7424 | 0,7414 | 0,7362 | 0,7143 | 0,7132 | 0,7122 |
+| 101 | `57803303` | 0,7996 | 0,7767 | 0,8014 | 0,7970 | 0,7979 | 0,7882 |
+| 101 | `6b2df2d8` | 0,6626 | 0,6000 | 0,6086 | 0,6061 | 0,5939 | 0,6123 |
+| 101 | `fd5ad040` | 0,4406 | 0,3801 | 0,4343 | 0,4406 | 0,4223 | 0,4359 |
+| 101 | `6e0e73b5` | 0,6157 | 0,6084 | 0,5822 | 0,5706 | 0,5400 | 0,5590 |
+| 101 | `7a9a7457` | 0,5672 | 0,4565 | 0,5609 | 0,5379 | 0,5386 | 0,5358 |
+| 101 | `3f226d72` | 0,7106 | 0,6344 | 0,7020 | 0,7026 | 0,7020 | 0,7013 |
+| 102 | `ac61fba4` | 0,7064 | 0,6823 | 0,6796 | 0,6890 | 0,6816 | 0,6803 |
+| 102 | `946415d8` | 0,6601 | 0,6705 | 0,6671 | 0,6485 | 0,6172 | 0,6404 |
+| 102 | `bfd2fbc2` | 0,6140 | 0,6045 | 0,6182 | 0,5938 | 0,5875 | 0,5864 |
+| 102 | `23a72d66` | 0,6414 | 0,6244 | 0,6362 | 0,6244 | 0,6162 | 0,6169 |
+| 102 | `1473bddd` | 0,7361 | 0,7461 | 0,7227 | 0,7183 | 0,7049 | 0,7116 |
+| 102 | `b6660f04` | 0,6531 | 0,6455 | 0,6531 | 0,6557 | 0,6213 | 0,6518 |
+| 102 | `96cee06a` | 0,6196 | 0,5374 | 0,6244 | 0,6171 | 0,5737 | 0,6147 |
+| 102 | `b723d0c0` | 0,5840 | 0,4800 | 0,5441 | 0,5466 | 0,4958 | 0,5405 |
+
+| p10 das 16, nearest-rank | `bl_c4` | `bl_c13` | `share_c13` | `bl_c13_C2` |
+|---|---|---|---|---|
+| M ÷ M_v0.3 | 0,9259 | 0,9267 | 0,8771 | 0,9240 |
+| M ÷ B | 0,9687 | 0,9627 | 0,9205 | 0,9537 |
+
+Tirar as contagens melhora, mas nenhuma variante por unidade chega a 0,97 sobre a v0.3. Mais cortes
+não ajudam, e as frações por procedimento pioram.
+
+**Tabela 3: logística nas transições do agregado em T, diagnóstico, top-3 bruto.** O desenho que
+esta emenda adota, nos itens abaixo, com três valores de `C`. A captura é a do `C` 0,5, ao lado da
+captura da v0.3 nas mesmas clínicas, só nas elegíveis.
+
+| Massa | Clínica | M_v0.3 | B | `C` 0,5 | `C` 2 | `C` 10 | Captura `C` 0,5 | Captura v0.3 |
+|---|---|---|---|---|---|---|---|---|
+| 101 | `9d5ffbf8` | 0,6068 | 0,5456 | 0,6055 | 0,6022 | 0,6009 | 0,889 | 0,908 |
+| 101 | `3231da22` | 0,7424 | 0,7414 | 0,7362 | 0,7351 | 0,7362 | — | — |
+| 101 | `57803303` | 0,7996 | 0,7767 | 0,8111 | 0,8111 | 0,8129 | 0,405 | 0,270 |
+| 101 | `6b2df2d8` | 0,6626 | 0,6000 | 0,6528 | 0,6528 | 0,6515 | 1,006 | 1,192 |
+| 101 | `fd5ad040` | 0,4406 | 0,3801 | 0,4582 | 0,4582 | 0,4582 | 0,588 | 0,455 |
+| 101 | `6e0e73b5` | 0,6157 | 0,6084 | 0,5997 | 0,5968 | 0,5924 | — | — |
+| 101 | `7a9a7457` | 0,5672 | 0,4565 | 0,5595 | 0,5595 | 0,5595 | 0,632 | 0,679 |
+| 101 | `3f226d72` | 0,7106 | 0,6344 | 0,7225 | 0,7185 | 0,7192 | 0,903 | 0,781 |
+| 102 | `ac61fba4` | 0,7064 | 0,6823 | 0,7031 | 0,7011 | 0,6984 | — | — |
+| 102 | `946415d8` | 0,6601 | 0,6705 | 0,6682 | 0,6671 | 0,6694 | — | — |
+| 102 | `bfd2fbc2` | 0,6140 | 0,6045 | 0,6193 | 0,6172 | 0,6204 | — | — |
+| 102 | `23a72d66` | 0,6414 | 0,6244 | 0,6444 | 0,6444 | 0,6407 | — | — |
+| 102 | `1473bddd` | 0,7361 | 0,7461 | 0,7327 | 0,7294 | 0,7361 | — | — |
+| 102 | `b6660f04` | 0,6531 | 0,6455 | 0,6480 | 0,6493 | 0,6493 | 0,043 | 0,129 |
+| 102 | `96cee06a` | 0,6196 | 0,5374 | 0,6256 | 0,6268 | 0,6292 | 0,753 | 0,701 |
+| 102 | `b723d0c0` | 0,5840 | 0,4800 | 0,5683 | 0,5574 | 0,5502 | 0,671 | 0,791 |
+
+| p10, nearest-rank | `C` 0,5 | `C` 2 | `C` 10 | v0.3 |
+|---|---|---|---|---|
+| M ÷ M_v0.3, das 16 | 0,9740 | 0,9693 | 0,9622 | — |
+| M ÷ B, das 16 | 0,9857 | 0,9809 | 0,9866 | — |
+| Captura, elegíveis da 101 | 0,405 | — | — | 0,270 |
+| Captura, elegíveis da 102 | 0,043 | — | — | 0,129 |
+
+As capturas por massa da tabela são a menor das elegíveis de cada uma, como no 0023, calculadas a
+partir das capturas por clínica do diagnóstico.
+
+**A captura reprova todas as versões medidas, a v0.3 inclusive.** Nenhuma chega a 0,50 no p10, em
+nenhuma das duas massas. Na 102, o motivo é a `b6660f04`, e ele não depende do modelo: lá, O é
+0,6740, P é 0,6153 e B é 0,6455. B fica 0,0302 acima de P, e o ganho máximo sobre B, O − B, é
+0,0285, para um denominador O − P de 0,0587. Com M ≤ O, a captura dessa clínica não passa de
+0,4855, e a 102 reprova a captura por ela qualquer que seja o modelo. M já passou de O, como na
+`6b2df2d8` da tabela 3 e na `946415d8` da referência do 0023, pelo ruído que o 0023 descreve, mas
+isso não é com o que um desenho conta. A massa 202 é outra, e este limite é das massas de
+desenvolvimento.
+
+**O que decidiu a troca.** Nas transições, com `C` 0,5, o modelo fica a 0,974 da v0.3 e a 0,986 da
+popularidade no p10, contra 0,85 e 0,91 do desenho de 2026-11-05. É a única forma medida que passa
+de 0,97 nas duas razões. A decisão, do Gabriel, foi emendar este ADR e treinar nas transições. A
+v0.4 continua sendo a tentativa 2 do 0023, medida na massa 202.
+
+### O desenho novo
+
+Os itens abaixo **substituem** os itens 1, 2, 3 e 4 de 2026-11-05, e são citados como "item 1
+emendado" e assim por diante. Os itens 5, 6, 7, 8, 9, 10 e 11 seguem, com os ajustes de "O que muda
+nos outros itens".
+
+#### Item 1 emendado: o exemplo de treino
+
+Um **exemplo de treino** é uma **transição** do agregado `procedure-sequences` da clínica, na data
+de referência do treino: a faixa b, o último procedimento X e o próximo procedimento Y, com o
+sentido de transição do item 2 do ADR [0024](0024-transicao-para-o-dia-seguinte-de-atendimento.md).
+Cada transição é **uma linha**, com **peso `patients_count`**: o número de pacientes distintas da
+faixa com pelo menos uma transição que tem X num dia de atendimento e Y no seguinte.
+
+- **As faixas** são as de `ML_AGE_BANDS`. O agregado geral da clínica **não entra**, para não contar
+  duas vezes as pacientes que já estão nas faixas.
+- **Só entram transições com `patients_count > 0`.**
+- **Não há corte por unidade nem `evaluation-units` no treino.** O agregado é o mesmo que a rota do
+  paciente já lê para servir a v0.3, e respeita o que o backend divulga por essa rota. Nenhum dado
+  abaixo da célula (faixa, X, Y) chega ao treino.
+
+**Os X que o treino lê.** A rota `procedure-sequences` é pedida por procedimento, e a lista dos X
+vem do agregado `age-band-propensity` da **clínica inteira**, com `age_band` nulo, na **mesma
+`feature_date` do treino**: os `procedure_id` da lista `procedures` dele. É a lista de procedimentos
+que a clínica divulga naquela data, e ela não passa pela `evaluation-units`. Para cada X dessa lista
+e cada faixa, o treino lê o agregado de sequências; X sem agregado na faixa não tem transição ali.
+O argumento para a lista bastar é que procedimento abaixo do piso de divulgação não aparece nela, e
+as transições dele também não seriam divulgadas, de modo que nada se perde que a v0.3 veria. Essa é
+uma premissa sobre o que o backend põe na lista, e não foi conferida deste lado: neste serviço, a
+supressão da propensão é pelo tamanho da coorte, e não por procedimento. O que foi conferido é a
+cobertura nas massas de desenvolvimento: nas 16 clínicas, um diagnóstico fora do repositório,
+`.claude/state/cp6/diag/catalog.py`, achou a lista `procedures` em T idêntica aos procedimentos
+vistos nas unidades em T, e nenhum último procedimento fora dela. Isso não prova o caso abaixo do
+piso, porque as massas sintéticas não têm procedimento abaixo dele. O catálogo do modelo continua
+sendo o do item 3 emendado, a união dos X e dos Y das transições lidas.
+
+O conjunto de treino de uma clínica é, assim, a mesma história de transições que a v0.3 conta,
+na forma de linhas pesadas.
+
+**O piso.** A clínica **fica sem artefato**, e a rota dela recai na v0.3, declarado no
+`model_version` pelo item 7, quando:
+
+- a **soma dos pesos** das transições de treino é **menor que 300**;
+- as transições têm **um rótulo só**;
+- o ajuste **não converge**.
+
+O número 300 é o de 2026-11-05, e continua sendo o limiar de cold start da clínica do item 6 do ADR
+[0006](0006-metrica-de-aceite-antes-do-treino.md) para o modelo treinado. O que ele conta mudou:
+antes, unidades; agora, a soma dos `patients_count` das transições das faixas. Uma paciente com
+transições para mais de um par conta uma vez em cada par, e por isso a soma não é um número de
+pacientes. Quantas clínicas das massas de desenvolvimento passam do piso nesta contagem não foi
+medido.
+
+#### Item 2 emendado: os dados de treino e a trava contra vazamento
+
+**De onde vêm.** Das mesmas duas fontes sintéticas de 2026-11-05: a massa do gerador v2 do item 2
+do 0023, as 101 e 102 no desenvolvimento e a da semente 202 na medição da tentativa, e o seed do
+backend, só no desenvolvimento. O que muda é o caminho: os dois chegam ao treino pelo agregado
+`procedure-sequences` em T, materializado pelo build `v3` em T, o mesmo build sobre o qual a
+medição roda. Não há build em data de corte.
+
+**O plano para o dado real.** Quando uma clínica tiver histórico de produção com a janela de 180
+dias do desfecho fechada, o treino roda com o mesmo pipeline sobre o agregado na data de avaliação
+T, e a medição sobre dado real continua sendo a do item 7 do 0020. Ligar o modelo em produção
+depende dela, e retreino agendado continua fora desta tentativa.
+
+**Nada de PII.** O agregado não traz `client_id`, nome, CPF, nascimento, data absoluta nem linha
+por paciente: só contagens de pacientes distintas por (faixa, X, Y), pela rota que a v0.3 já lê. Na
+inferência, do snapshot da paciente o vetor lê só a faixa, de `age_band_years`, e as chaves
+`procedure_<id>_*` que escolhem o último procedimento, por uma lista fechada; qualquer outra chave é
+ignorada.
+
+**Sem vazamento.** A **data de referência do treino é T**, a mesma `feature_date` da medição.
+Pelo item 2 do 0024, o agregado em T só conta transições cujo segundo dia é **até T**, e o desfecho
+medido está em `(T, T + 180]`: nada do que acontece depois de T entra no modelo medido em T, que é a
+regra do item 2 do ADR [0004](0004-validacao-temporal-sem-vazamento.md). É a mesma história que a
+v0.3 lê.
+
+O item 1 de 2026-11-05 sai inteiro: os cortes de T − 180 a T − 270 e a recusa de c + 180 > T. **A
+trava passa a ser outra:**
+
+- o treino recebe a data de referência declarada e **recusa**, com erro, o agregado cuja
+  `feature_date` não seja ela;
+- a avaliação **recusa**, com erro, medir em T um artefato cuja data de referência seja posterior
+  a T.
+
+As duas são a regra do item 2 do 0004 escrita como código, como a trava antiga era.
+
+#### Item 3 emendado: as features
+
+Do snapshot da paciente, na inferência, e da transição, no treino:
+
+- **faixa etária**, em one-hot, pelas faixas de `ML_AGE_BANDS`, com a categoria "sem idade";
+- **último procedimento**, em one-hot. Na inferência, ele continua escolhido pela mesma
+  `last_procedure_of` da rota, a regra do item 5 do 0020. Último procedimento fora do catálogo do
+  treino fica com todas as colunas zeradas;
+- **a interação faixa × último procedimento**, em one-hot, uma coluna por par.
+
+**Saem** as contagens por procedimento, os `log1p` dos dias, os indicadores de nunca feito e os dois
+volumes. O motivo é a diferença de distribuição medida entre o treino e T, na tabela 1 e na causa
+acima. No treino nas transições essas colunas nem existiriam: o agregado não tem histórico por
+paciente.
+
+O **catálogo** da clínica é a união, ordenada por `procedure_id`, dos X e dos Y das transições de
+treino, e fixa a ordem das colunas. As **classes** do modelo são os Y com peso. Com B faixas e n
+procedimentos no catálogo, o vetor tem (B + 1) + n + (B + 1)·n colunas; com as 6 faixas padrão, são
+8n + 7, de 55 colunas, com 6 procedimentos, a 103, com 12.
+
+**A mesma função** monta o vetor no treino e na inferência, a partir da faixa, do último
+procedimento e do catálogo gravado no artefato, pelo item 3 do ADR
+[0003](0003-reprodutibilidade-de-treino-e-inferencia.md). No treino, a faixa e o X vêm da
+transição; na inferência, do snapshot. A função é pura: a mesma entrada dá o mesmo vetor.
+
+#### Item 4 emendado: o algoritmo e os hiperparâmetros
+
+**Um algoritmo só**, a regressão logística multinomial do scikit-learn (`LogisticRegression`):
+
+| Parâmetro | Valor | Por quê |
+|---|---|---|
+| `penalty` | `"l2"` | encolhe todos os coeficientes sem zerar nenhum: a interação de uma célula (faixa, X) com pouco peso fica perto do efeito de X, compartilhado entre as faixas |
+| `C` | `0.5` | o melhor das três variantes medidas em desenvolvimento, abaixo |
+| `solver` | `"lbfgs"` | multinomial com mais de duas classes, e sem sorteio no ajuste, pela hipótese que os testes do treino provam |
+| `max_iter` | `2000` | folga para convergir; não convergir é falha, pelo piso do item 1 emendado |
+| `class_weight` | `None` | o hit@3 premia acertar o procedimento frequente, pelo mesmo motivo de 2026-11-05 |
+
+**Sem padronização:** todas as colunas são 0 ou 1, e não há o que padronizar. O peso
+`patients_count` do item 1 emendado entra como `sample_weight`. A semente é `2026`, como
+`random_state`, pelo item 2 do 0003. Os dois testes do treino de 2026-11-05, o da reprodutibilidade
+pelo sha256 e o da semente sem efeito sobre as probabilidades, continuam, agora para um algoritmo
+só, com o mesmo tratamento de falha.
+
+**Por que `C` 0,5.** Das três variantes medidas nas transições, na tabela 3, o `C` 0,5 tem o maior
+p10 de M ÷ M_v0.3, 0,9740, contra 0,9693 do `C` 2 e 0,9622 do `C` 10, e o p10 de M ÷ B dele, 0,9857,
+fica a 0,0009 do maior, o do `C` 10. O valor é o mesmo de 2026-11-05; o que muda é que ele passa a
+ter medição, e não só o argumento do tamanho do problema. A diferença entre as três é pequena, e foi
+medida no diagnóstico de top-3 bruto, com o limite dito acima.
+
+**O gradient boosting sai.** Com um vetor só de one-hot de faixa, último e interação, as árvores
+partem o espaço exatamente nas células (faixa, X), e o modelo recai na proporção de Y em cada
+célula, que é a tabela que a própria regra conta. Isso é raciocínio, e não medição. O que foi
+medido é o custo: na medição de desenvolvimento, o `predict_proba` por unidade não terminou, um
+custo de CPU incompatível com serving por requisição. Não há escolha entre algoritmos a medir, e a
+regra de escolha do item 4 de 2026-11-05, pela captura com margem de 0,02, sai com ele.
+
+### O que muda nos outros itens
+
+**Item 5, como o modelo serve.** Segue. Onde ele cita "o piso de 300 do item 1", vale o piso do
+item 1 emendado. Na evidência, o N de "Modelo treinado com N retornos desta clínica;" passa a ser a
+soma dos pesos que esse piso conta, e não o número de unidades: continua sendo uma contagem da
+clínica inteira, de pelo menos 300, e não de uma célula. O filtro do par divulgável não muda, e é
+ele que mantém a privacidade da saída: as células abaixo do piso de divulgação entram no treino com
+o peso delas, como as unidades entravam antes, mas nenhuma sugestão sai de um par que o agregado
+não divulgaria.
+
+**Item 6, o artefato.** Segue, com estas trocas no `manifest.json`:
+
+- no lugar de T e dos cortes pedidos, usados, suprimidos e ausentes, entra a **`feature_date` do
+  agregado de treino**, que é a data de referência declarada do item 2 emendado;
+- no lugar do número de unidades e de linhas, entram a **soma dos pesos** e o **número de
+  transições**;
+- o sha256 do conjunto de treino passa a ser o das **transições canônicas**, ordenadas;
+- a `feature_version` gravada passa a ser a do agregado de treino;
+- não há padronizador no `model.joblib`.
+
+As métricas internas continuam medidas sobre as próprias linhas de treino, com os pesos, e
+continuam não decidindo nada. Não há partição aleatória pelo item 1 do 0004.
+
+**Item 7, identidade.** Segue. O `model_version` continua
+**`trained-next-procedure-0.4.0+<sha8>`**, embora o item 7 diga que um desenho novo muda a primeira
+parte. Ela não muda aqui porque nenhum artefato do desenho de 2026-11-05 foi servido, nem medido na
+massa 202, e o formato já foi passado ao backend. Os artefatos daquele desenho ficaram no
+desenvolvimento, fora do repositório, e o sha8 deles é o de outro `model.joblib`: dois artefatos
+diferentes continuam sem servir com o mesmo `model_version`, como o item 3 do ADR
+[0005](0005-rastreabilidade-de-modelo.md) exige. A partir desta emenda, `0.4.0` é o desenho
+emendado, e um desenho novo depois dele muda essa parte, como o item 7 diz.
+
+**Item 8, critério e condição para ser servido.** Segue sem mudança.
+
+**Item 9, a medição da tentativa.** Segue, com o passo 2, o build nos cortes de treino, retirado: o
+treino da 202 usa o agregado em T do build `v3`, e acontece **depois do build `v3` em T e antes da
+medição**.
+
+**Antes da massa 202, a medição de desenvolvimento refeita.** Com o código deste desenho, o
+comando de avaliação refaz, nas massas 101 e 102, a medição que a tabela 3 fez por diagnóstico, com
+o filtro do par. A 202 só é gerada se o modelo passar nos **dois cortes de razão**, sobre as
+avaliáveis das duas massas, com o tratamento do denominador zerado do item 6 do 0021, como na
+condição do item 8, pelo nearest-rank: p10 de M ÷ M_v0.3 `≥ 0.97` e p10 de M ÷ B `≥ 0.97`.
+
+- **Passando,** a medição segue para a 202 sem ajuste nenhum.
+- **Não passando,** a 202 não é gerada, e a divergência volta ao Gabriel. Qualquer mudança nova de
+  desenho exige outra emenda neste ADR antes da 202.
+
+A massa 202 não existe em nenhum dos dois casos quando essa medição roda, e por isso ela não
+contamina a tentativa, pelo item 5 do 0023. Depois dela, a ordem passa a ser esta, e só se lê o que
+cada passo diz:
+
+1. **Massa.** A massa da semente 202 é gerada e aplicada uma vez. Lê-se o sha256 do SQL e os volumes
+   do resumo do gerador. O arquivo do oráculo não é aberto.
+2. **Build `v2` em T.** Com o backend na contagem `v2`, o build em T é feito, e a v0.2 é medida
+   sobre ele, com o código que a mediu no 0023. O relatório é gravado em arquivo e **não é aberto**.
+   Dele se extrai só o número de unidades por clínica.
+3. **Build `v3` em T.** Com o backend na contagem `v3`, o build em T é refeito.
+4. **Treino.** O modelo é treinado em cada clínica da massa sobre o agregado desse build, na data
+   de referência T, pelo comando de treino, sem que ninguém leia o resultado dele. Lê-se só quantas
+   clínicas ficaram com artefato.
+5. **Medição em T.** O modelo treinado, a v0.3 e a popularidade são medidos **num comando só**,
+   sobre o mesmo build `v3`. O relatório é gravado e não é aberto, e dele se extrai só o número de
+   unidades por clínica.
+6. **Unidades.** As unidades por clínica dos dois relatórios e do resumo do gerador são
+   comparadas, com a regra do passo 4 do item 7 do 0024. **Divergindo**, a medição para e **tudo
+   recomeça do passo 2**, inclusive o treino do passo 4: os relatórios e os artefatos anteriores são
+   descartados **sem ser lidos**, porque os artefatos foram treinados sobre um build que foi
+   descartado. Batendo, os relatórios são abertos.
+7. **Registro de M e B** e 8. **Oráculo**, como nos passos 7 e 8 de 2026-11-05.
+
+A v0.2 é medida antes do build `v3`, como na ordem do item 7 do 0024, para que o build `v3`
+sobre o qual o modelo treina seja o mesmo sobre o qual ele é medido. Nada deste desenho é ajustado
+depois de olhar a massa 202: nem a data de referência, nem o piso, nem as features, nem os
+hiperparâmetros.
+
+**Itens 10 e 11.** Seguem sem mudança.
+
+### O que o modelo aprende, dito com honestidade
+
+O "O que um modelo treinado acrescenta" do Contexto prometia usar o histórico inteiro da paciente,
+e não só o último procedimento. O desenho emendado **não faz isso**: o histórico além do último saiu
+das features, pela medição. O modelo aprende da **mesma história de transições que a v0.3 conta**.
+O que muda é o **ajuste regularizado**, que compartilha força entre as faixas: a célula (faixa, X)
+com pouco peso fica perto do efeito de X na clínica toda, em vez de ser a proporção crua da célula
+ou o recuo para o geral da v0.3. À pergunta "o modelo aprende alguma coisa, ou só conta?", a
+resposta desta tentativa é: ele aprende das contagens, e o que ele acrescenta é o encolhimento entre
+faixas.
+
+O hit@3 de desenvolvimento que sustenta a troca é **diagnóstico**, feito por script fora do
+repositório, com o top-3 bruto, e vai ser refeito pelo comando de avaliação antes da massa 202. Se
+a medição refeita não passar nos dois cortes de razão do item 9 ajustado, a 202 não é gerada.
+
+### Alternativas, à luz da medição
+
+- **Unidades por corte, o desenho de 2026-11-05.** Medida e descartada: p10 de M ÷ M_v0.3 de 0,8519
+  e de M ÷ B de 0,9066 nas duas massas juntas, na tabela 1, pela diferença de histórico entre os
+  cortes e T.
+- **Unidades por corte com o vetor reduzido, mais cortes ou frações por procedimento.** Medidas no
+  diagnóstico e descartadas: nenhuma passa de 0,9267 em M ÷ M_v0.3, na tabela 2.
+- **O gradient boosting.** Descartado pelo item 4 emendado: no vetor só de one-hot, ele recairia na
+  tabela da regra, e o custo de predição medido não cabe no serving.
+- **`C` 2 ou `C` 10.** Medidos na tabela 3, com p10 de M ÷ M_v0.3 menor que o do `C` 0,5.
+- **Treinar também no agregado geral.** Descartado pelo item 1 emendado: as pacientes das faixas
+  contariam duas vezes.
+
+As alternativas de 2026-11-05 seguem como estão, com uma ressalva: a da rota `training-examples`
+perdeu o objeto, porque o treino deixou de usar a `evaluation-units`.
+
+### Consequências da emenda
+
+**Positivas:** o treino lê o agregado que o serviço já lê, sem rota nova e sem build nos cortes; a
+medição da 202 volta a pedir builds só em T; o vetor é menor, sem padronização, e o treino é barato;
+e a medição de desenvolvimento, inclusive a do desenho que perdeu, fica registrada antes da 202.
+
+**Negativas e limitações:**
+
+- **O teto é o da contagem.** O modelo vê o que a v0.3 vê. Na tabela 3, ele fica perto dela,
+  acima em algumas clínicas e abaixo em outras, e, nas massas de desenvolvimento, nem a v0.3 passa
+  na captura. Que na 202 seja diferente não há como dizer antes.
+- **"Sem idade" não tem linha de treino.** Pelo item 1 emendado, as transições vêm só das faixas de
+  `ML_AGE_BANDS`, e a coluna "sem idade" e as interações dela são zero em todas as linhas de treino.
+  Com a penalidade L2, coeficiente de coluna sempre zero fica zero, e a paciente sem idade é
+  ordenada só pelo intercepto e pelo efeito do último procedimento. Como isso se compara com o
+  recuo da v0.3 para o geral não foi medido.
+- **O peso é por par, e não por transição.** O `patients_count` conta uma vez a paciente que fez
+  X → Y várias vezes, e conta de novo a mesma paciente em cada par diferente que ela tem, pelo item
+  2 do 0024. A unidade da avaliação, em T, parte de um X só, o último. Os dois recortes diferem, e
+  o efeito disso não foi medido separado.
+- **A escolha do `C` foi feita nas massas de desenvolvimento.** Ela não usa a 202, mas foi feita
+  nas mesmas massas em que o desenho novo vai ser medido de novo antes da 202, e por isso o
+  resultado de desenvolvimento dele é otimista por construção. O que vale é a 202.
+- **Saem as limitações dos cortes.** A dos cortes antigos com menos pacientes, a da mesma paciente
+  em vários cortes e a do build de data passada nos cortes deixam de valer para o treino. O build em
+  T continua lendo status e exclusão no estado de hoje, como para a v0.3.
+- Continuam valendo as demais limitações de 2026-11-05: só entra quem voltou, a massa tem quase a
+  forma que o modelo recebe, o `joblib` executa código ao carregar, e o modelo é medido numa T só.
