@@ -28,8 +28,10 @@ def parser_de_exemplo() -> argparse.ArgumentParser:
 def test_ajuda_levanta_a_saida_com_status_0_e_imprime_o_uso_na_saida_padrao(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    parser = parser_de_exemplo()
+
     with pytest.raises(cli_args.ArgumentParserExitError) as saida:
-        parser_de_exemplo().parse_args(["--help"])
+        parser.parse_args(["--help"])
 
     assert not isinstance(saida.value, SystemExit)
     assert saida.value.status == 0
@@ -41,8 +43,10 @@ def test_ajuda_levanta_a_saida_com_status_0_e_imprime_o_uso_na_saida_padrao(
 def test_argumento_invalido_levanta_a_saida_com_status_2_e_o_erro_do_argparse_no_stderr(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    parser = parser_de_exemplo()
+
     with pytest.raises(cli_args.ArgumentParserExitError) as saida:
-        parser_de_exemplo().parse_args(["--feature-date", "20260418"])
+        parser.parse_args(["--feature-date", "20260418"])
 
     assert not isinstance(saida.value, SystemExit)
     assert saida.value.status == 2
