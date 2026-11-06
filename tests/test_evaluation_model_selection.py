@@ -155,7 +155,14 @@ def test_sem_model_o_relatorio_e_o_mesmo_de_pedir_so_a_regra_v0_3() -> None:
     ("modelos", "medido", "comparado", "acertos_do_comparado", "razao_sobre_a_v0_3", "gate"),
     [
         (["trained", "rule-0.3"], "treinado", "rule-0.3", "15/30", "0.8000", "reprovado"),
-        (["rule-0.3", "trained"], "regra", "trained", "12/30", "1.0000", "aprovado"),
+        (
+            ["rule-0.3", "trained"],
+            "regra",
+            "trained",
+            "12/30",
+            "não se aplica (o modelo medido é a v0.3)",
+            "aprovado",
+        ),
     ],
     ids=["treinado_medido", "regra_medida"],
 )
