@@ -233,6 +233,15 @@ async def evaluate_clinic(
     _log_clinic(status, tally, units, model_hits=model_hits, model_version=model_version)
     evaluable = status == "avaliavel"
     unfiltered_hits = tally.unfiltered_trained_hits if trained is not None else None
+    rule_ratio = (
+        _ratio(model_hits, rule_hits) if evaluable and measured != RULE_MODEL_NAME else None
+    )
+    unfiltered_trained: UnfilteredHits | None = None
+    if TRAINED_MODEL_NAME in selection.names:
+        unfiltered_hit_rate = (
+            _rate(unfiltered_hits, total.units) if unfiltered_hits is not None else None
+        )
+        unfiltered_trained = UnfilteredHits(hits=unfiltered_hits, hit_rate=unfiltered_hit_rate)
     return ClinicEvaluation(
         tenant_id=units.tenant_id,
         feature_date=units.feature_date,
@@ -263,15 +272,8 @@ async def evaluate_clinic(
             )
             for name in compared_names
         ],
-        rule_ratio=_ratio(model_hits, rule_hits)
-        if evaluable and measured != RULE_MODEL_NAME
-        else None,
-        unfiltered_trained=UnfilteredHits(
-            hits=unfiltered_hits,
-            hit_rate=_rate(unfiltered_hits, total.units) if unfiltered_hits is not None else None,
-        )
-        if TRAINED_MODEL_NAME in selection.names
-        else None,
+        rule_ratio=rule_ratio,
+        unfiltered_trained=unfiltered_trained,
         bands=[
             BandHits(
                 label=label,

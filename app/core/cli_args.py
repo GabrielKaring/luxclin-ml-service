@@ -4,8 +4,26 @@ import argparse
 import re
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
-_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+
+
+class ArgumentParserExitError(Exception):
+    """A saída que o argparse pediria, com o código, no lugar do `SystemExit`."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+class NonExitingArgumentParser(argparse.ArgumentParser):
+    """O `ArgumentParser` que, no `--help` e no erro de uso, levanta `ArgumentParserExitError`."""
+
+    def exit(self, status: int = 0, message: str | None = None) -> NoReturn:
+        if message:
+            self._print_message(message)
+        raise ArgumentParserExitError(status)
 
 
 def iso_date(raw: str) -> date:

@@ -1,4 +1,3 @@
-import argparse
 import asyncio
 import contextlib
 import logging
@@ -11,7 +10,13 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TextIO
 
-from app.core.cli_args import existing_directory, iso_date, non_negative_int
+from app.core.cli_args import (
+    ArgumentParserExitError,
+    NonExitingArgumentParser,
+    existing_directory,
+    iso_date,
+    non_negative_int,
+)
 from app.core.config import Settings, get_settings
 from app.core.logging import logging_to
 from app.evaluation.rate_limit import (
@@ -114,7 +119,7 @@ class EvaluationArgs:
 
 def parse_args(argv: Sequence[str]) -> EvaluationArgs:
     """Lê T, as clínicas e os modelos, sem repetir nenhum e na ordem em que foram passados."""
-    parser = argparse.ArgumentParser(
+    parser = NonExitingArgumentParser(
         prog="python -m app.evaluation",
         description=(
             "Mede o hit@3 do próximo procedimento e do baseline por clínica em T, aplica o gate "
@@ -252,8 +257,8 @@ def run(
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             args = parse_args(argv)
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else EXIT_USAGE
+    except ArgumentParserExitError as exc:
+        return exc.status
     with logging_to(err, logging.INFO if args.verbose else logging.WARNING):
         resolved = settings if settings is not None else get_settings()
         try:

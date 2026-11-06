@@ -138,7 +138,8 @@ def _in_sample_metrics(
         probabilities, training_set.labels, training_set.weights, strict=True
     ):
         log_loss -= weight * math.log(max(float(row[index_of[label]]), smallest))
-        top = sorted(range(len(classes)), key=lambda position: -float(row[position]))[:TOP_K]
+        scores = [-float(probability) for probability in row]
+        top = sorted(range(len(classes)), key=scores.__getitem__)[:TOP_K]
         hits += weight * (index_of[label] in top)
     return {
         "scope": "in_sample",

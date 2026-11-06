@@ -12,7 +12,12 @@ from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from app.core.cli_args import iso_date, non_negative_int
+from app.core.cli_args import (
+    ArgumentParserExitError,
+    NonExitingArgumentParser,
+    iso_date,
+    non_negative_int,
+)
 from app.core.config import Settings, get_settings
 from app.core.logging import logging_to
 from app.evaluation.rate_limit import (
@@ -100,7 +105,7 @@ class ClinicFailure:
 
 def parse_args(argv: Sequence[str]) -> TrainingArgs:
     """Lê as clínicas, a data de referência, a semente, o diretório e as novas tentativas."""
-    parser = argparse.ArgumentParser(
+    parser = NonExitingArgumentParser(
         prog="python -m app.training",
         description=(
             "Treina o modelo do próximo procedimento de cada clínica nas transições do agregado "
@@ -177,8 +182,8 @@ def run(
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             args = parse_args(argv)
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else EXIT_USAGE
+    except ArgumentParserExitError as exc:
+        return exc.status
     with logging_to(err, logging.INFO):
         resolved = settings if settings is not None else get_settings()
         log_feature_store_token_status(resolved)

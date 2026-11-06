@@ -9,7 +9,7 @@ import hashlib
 import io
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -401,32 +401,13 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
         tenant_id = directory.name
         if not is_safe_identifier(tenant_id) or directory.is_symlink():
             raise InconsistentArtifactError("Artefato em diretório que não é de uma clínica.")
-        tenant_root = directory.resolve()
-        manifest = _read_manifest(_inside(tenant_root, manifest_path), tenant_id)
-        if manifest["tenant_id"] != tenant_id:
-            raise InconsistentArtifactError(
-                f"O manifest no diretório de {tenant_id} é do artefato de outra clínica."
-            )
-        feature_date = _feature_date_of(manifest, tenant_id)
-        if manifest["model_version"] != model_version_for(manifest["model_sha256"]):
-            raise InconsistentArtifactError(
-                f"model_version do artefato de {tenant_id} não corresponde ao desenho e ao sha256."
-            )
-        expected_columns = feature_column_names(manifest["catalog"], age_bands=settings.age_bands)
-        if manifest["feature_columns"] != expected_columns:
-            raise InconsistentArtifactError(
-                f"Colunas do modelo de {tenant_id} divergem das faixas configuradas."
-            )
-        estimator = _load_estimator(_inside(tenant_root, model_path), tenant_id, manifest)
-        trained[tenant_id] = TrainedModel(
-            model_version=manifest["model_version"],
-            model_sha256=manifest["model_sha256"],
-            feature_version=manifest["feature_version"],
-            feature_date=feature_date,
-            catalog=tuple(manifest["catalog"]),
-            classes=tuple(manifest["classes"]),
-            training_units=manifest["training_units"],
-            estimator=estimator,
+        trained[tenant_id] = _load_tenant_model(
+            directory,
+            tenant_id,
+            manifest_path,
+            model_path,
+            settings,
+            model_version_for=model_version_for,
         )
     _reject_shared_version(trained)
     for tenant_id, model in trained.items():
@@ -440,6 +421,48 @@ def load_next_procedure_models(settings: Settings) -> NextProcedureModels:
         )
     logger.info("Modelos do próximo procedimento carregados: clinicas=%d.", len(trained))
     return NextProcedureModels(trained=MappingProxyType(trained))
+
+
+def _load_tenant_model(
+    directory: Path,
+    tenant_id: str,
+    manifest_path: Path,
+    model_path: Path,
+    settings: Settings,
+    *,
+    model_version_for: Callable[[str], str],
+) -> TrainedModel:
+    """Lê e confere o artefato de uma clínica.
+
+    A ordem é: manifest, tenant_id do manifest, data, versão, colunas e modelo.
+    """
+    tenant_root = directory.resolve()
+    manifest = _read_manifest(_inside(tenant_root, manifest_path), tenant_id)
+    if manifest["tenant_id"] != tenant_id:
+        raise InconsistentArtifactError(
+            f"O manifest no diretório de {tenant_id} é do artefato de outra clínica."
+        )
+    feature_date = _feature_date_of(manifest, tenant_id)
+    if manifest["model_version"] != model_version_for(manifest["model_sha256"]):
+        raise InconsistentArtifactError(
+            f"model_version do artefato de {tenant_id} não corresponde ao desenho e ao sha256."
+        )
+    expected_columns = feature_column_names(manifest["catalog"], age_bands=settings.age_bands)
+    if manifest["feature_columns"] != expected_columns:
+        raise InconsistentArtifactError(
+            f"Colunas do modelo de {tenant_id} divergem das faixas configuradas."
+        )
+    estimator = _load_estimator(_inside(tenant_root, model_path), tenant_id, manifest)
+    return TrainedModel(
+        model_version=manifest["model_version"],
+        model_sha256=manifest["model_sha256"],
+        feature_version=manifest["feature_version"],
+        feature_date=feature_date,
+        catalog=tuple(manifest["catalog"]),
+        classes=tuple(manifest["classes"]),
+        training_units=manifest["training_units"],
+        estimator=estimator,
+    )
 
 
 def _inside(root: Path, path: Path) -> Path:

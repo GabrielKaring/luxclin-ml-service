@@ -31,7 +31,7 @@ async def get_feature_store_gateway(
     return HttpFeatureStoreGateway(settings, client=client)
 
 
-async def get_next_procedure_model(
+def get_next_procedure_model(
     request: Request,
     tenant_id: Annotated[str, Depends(require_tenant_id)],
 ) -> NextProcedureModel:
