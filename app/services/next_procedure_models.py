@@ -139,6 +139,14 @@ class TrainedModel:
         """
         return self._ranked(build_feature_vector(values, self.catalog, age_bands=age_bands))
 
+    def ranking_after(
+        self, values: FeatureValues, age_bands: Sequence[AgeBand], last: ProcedureHistory
+    ) -> list[tuple[str, float]]:
+        """A ordem do modelo com o último procedimento `last`, antes do filtro do par."""
+        return self._ranked(
+            feature_vector_with_last(values, self.catalog, age_bands=age_bands, last=last)
+        )
+
     def _ranked(self, vector: list[float]) -> list[tuple[str, float]]:
         probabilities = dict(
             zip(
@@ -182,10 +190,9 @@ class TrainedModel:
         await cohorts.load_band()
         last_date = snapshot.feature_date - timedelta(days=last.days_since)
         suggestions: list[NextProcedureSuggestion] = []
-        vector = feature_vector_with_last(
-            snapshot.values, self.catalog, age_bands=settings.age_bands, last=last
-        )
-        for procedure_id, probability in self._ranked(vector):
+        for procedure_id, probability in self.ranking_after(
+            snapshot.values, settings.age_bands, last
+        ):
             if len(suggestions) == _LIST_LENGTH:
                 break
             pair = await cohorts.pair_for(procedure_id)

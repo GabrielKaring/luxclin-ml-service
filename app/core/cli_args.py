@@ -3,6 +3,7 @@
 import argparse
 import re
 from datetime import date
+from pathlib import Path
 
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -22,3 +23,11 @@ def non_negative_int(raw: str) -> int:
     if not raw.isascii() or not raw.isdigit():
         raise argparse.ArgumentTypeError(f"inteiro não negativo esperado: {raw!r}")
     return int(raw)
+
+
+def existing_directory(raw: str) -> Path:
+    """Lê o caminho de um diretório que já existe."""
+    path = Path(raw)
+    if not path.is_dir():
+        raise argparse.ArgumentTypeError(f"diretório inexistente: {raw!r}")
+    return path
