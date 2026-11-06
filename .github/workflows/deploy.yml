@@ -25,7 +25,11 @@ env:
 jobs:
   deploy:
     name: Build e deploy
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # O CI de um fork também dispara o workflow_run, e o checkout leva o commit dele para o job que tem
+    # os segredos de produção: só publica o que rodou neste repositório.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository
     # Trocar por um runner self-hosted é só mudar a variável do repositório.
     runs-on: ${{ vars.DEPLOY_RUNS_ON || 'ubuntu-latest' }}
     environment: production
@@ -37,7 +41,7 @@ jobs:
         shell: bash
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.SHA }}
 
@@ -99,10 +103,10 @@ jobs:
             echo "::warning title=Deploy pulado::depois de $SHA a main ($tip) mudou caminho que vai ao CI ou foi reescrita; a publicação fica com o commit mais novo."
           fi
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: steps.tip.outputs.current == 'true'
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: steps.tip.outputs.current == 'true'
         with:
           registry: ghcr.io
@@ -111,7 +115,7 @@ jobs:
 
       - name: Build e push da imagem
         if: steps.tip.outputs.current == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: Dockerfile

@@ -29,7 +29,8 @@ dívida e cobertura e a comparabilidade com os outros dois repositórios da LuxC
 
 3. **A cobertura é a do job `qualidade`, e não uma segunda execução da suíte.** O passo de testes
    gera o `coverage.xml` e o publica como artifact; o job `sonarcloud` roda depois dele
-   (`needs: qualidade`), baixa o artifact e faz o scan com `SonarSource/sonarqube-scan-action@v8`.
+   (`needs: qualidade`), baixa o artifact e faz o scan com `SonarSource/sonarqube-scan-action` v8,
+   fixada pelo SHA completo do commit com a tag em comentário, como todas as actions dos workflows.
    O checkout desse job traz o histórico inteiro (`fetch-depth: 0`), que o Sonar usa para atribuir
    o código novo do PR.
 

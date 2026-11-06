@@ -10,8 +10,9 @@ citado, não repetido.
 ## Quando roda
 
 O workflow não escuta push: escuta o **término do CI** (`workflow_run` do workflow `CI`, na `main`) e
-só segue quando esse CI terminou com sucesso e foi disparado por push. CI de pull request, CI que
-falhou e CI cancelado não publicam nada.
+só segue quando esse CI terminou com sucesso, foi disparado por push e rodou neste repositório. CI de
+pull request, CI que falhou, CI cancelado e CI de fork não publicam nada: o fork fica de fora porque o
+checkout levaria o commit dele para o job que tem os segredos de produção.
 
 O cancelado importa porque o CI tem `cancel-in-progress: true` por ref: dois pushes seguidos na `main`
 cancelam o CI do primeiro, que termina como `cancelled` e não dispara deploy. Quem publica é o CI do
