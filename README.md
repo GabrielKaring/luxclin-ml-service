@@ -774,3 +774,12 @@ Os requisitos da análise preditiva, que este serviço atende, estão no módulo
 [requisitos funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/01-requisitos-funcionais.md)
 e na seção do serviço de análise preditiva dos
 [requisitos não funcionais](https://github.com/GabrielKaring/luxclin-backend/blob/develop/docs/requisitos/03-requisitos-nao-funcionais.md).
+
+## Autoria e metodologia
+
+Quem é o autor, como o assistente de IA entrou no desenvolvimento e o que ficou com o autor estão em
+[`AUTORIA.md`](AUTORIA.md). As dependências de terceiros, com versão e licença, estão em
+[`LICENCAS-TERCEIROS.md`](LICENCAS-TERCEIROS.md). O processo de desenvolvimento, comum aos três
+repositórios, é descrito na
+[metodologia](https://github.com/GabrielKaring/luxclin-backend/blob/main/docs/metodologia.md), mantida no
+repositório do backend.
