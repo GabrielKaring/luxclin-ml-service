@@ -2,7 +2,8 @@
 
 - **Status:** Aceito, emendado em 2026-11-06 (ver "Emenda: a v0.4 treinada nas transições, refeita
   antes da massa 202") e, no mesmo dia, com o registro de M e B na massa 202, antes do oráculo (ver
-  "Resultado medido da tentativa 2")
+  "Resultado medido da tentativa 2") e, depois do commit desse registro, com o desfecho (ver
+  "Desfecho", na mesma seção)
 - **Data:** 2026-11-05
 - **Atualiza:** para a rota do paciente servida pelo modelo treinado, e só para ela: o item 1 do
   ADR [0020](0020-modelo-de-proximo-procedimento-por-coorte.md), cuja `confidence` passa a ser a
@@ -1171,12 +1172,12 @@ calculado pelo nearest-rank sobre os hit@3 do relatório.
 |---|---|
 | (b) M ÷ B no p10, corte `≥ 0.97`, M e B do build `v3` | 0,9664 (`03d9672a`), reprova |
 | Clínicas avaliáveis abaixo do baseline | `03d9672a` |
-| (a) Captura no p10, corte `≥ 0.50` | pendente do oráculo |
-| **Desfecho pelo item 1 do 0023** | **pendente do oráculo** |
+| (a) Captura no p10, corte `≥ 0.50` | 0,4413 (`b72fe6f5`), reprova, calculado |
+| **Desfecho pelo item 1 do 0023** | **reprovada** |
 | Serving, item 8: M ÷ M_v0.3 no p10, corte `≥ 0.97` | 0,9511 (`82285827`), reprova |
 | Reportado: M ÷ B no p10 contra 1,3 | 0,9664, abaixo |
 | Reportado: hit@3 no p10 contra 0,70 | 0,5082 (`b72fe6f5`), abaixo, calculado |
-| Reportado: M ÷ O por clínica | pendente do oráculo |
+| Reportado: M ÷ O por clínica | de 0,9315 (`2203229e`) a 0,9893, calculado, no "Desfecho" |
 
 Os reportados não decidem nada, pelo item 1 do 0023.
 
@@ -1233,12 +1234,111 @@ O arquivo do oráculo da massa 202 foi gravado pelo gerador e não foi aberto an
 O sha256 dele foi calculado sem abri-lo, e é a prova de que o oráculo aberto depois do commit é o
 mesmo gerado com a massa.
 
-#### Pendente do oráculo
+#### Desfecho
 
-Entram nesta seção por emenda, depois do commit deste registro, pelo passo 8 do item 9:
+Calculado em 2026-11-06, depois do commit `8fdcf36` deste registro, com o arquivo do oráculo da
+massa 202, pelo passo 8 do item 9 e pelo item 1 do 0023. Antes de o arquivo ser aberto, o sha256
+dele foi conferido de novo e continuava o registrado em "Arquivos da medição". As unidades do
+arquivo do oráculo batem com as dos dois relatórios nas 8 clínicas.
 
-- **a captura:** O, P, O − P, a elegibilidade, a captura, M ÷ O e o oráculo (ii) de cada clínica, e
-  o p10 da captura;
-- **o desfecho formal** pelo item 1 do 0023;
-- **o viés por faixa** do item 11. O hit@3 por faixa está no relatório e não é transcrito aqui;
-- **a propensão** do item 10.
+O e P vêm do arquivo do oráculo, e O − P sai deles sem arredondar. Nas 8 clínicas, a subtração dos
+O e P mostrados dá o mesmo O − P da tabela. M e B são os de quatro casas do relatório, a mesma base
+da medição de desenvolvimento da emenda. Com as frações de acertos sobre unidades, a base do
+"Desfecho" do 0024, as capturas mudam na quarta casa, e o p10 da v0.4 seria 0,4417, na mesma
+clínica. Nenhuma elegibilidade e nenhum desfecho mudam com isso. A captura, M ÷ O e o p10 da
+captura são calculados; O, P e (ii) são copiados do oráculo.
+
+Com o oráculo, por clínica, para a v0.4. A captura só é calculada nas elegíveis, como no item 1 do
+0023.
+
+| Clínica | O | P | O − P | Elegível | Captura | M ÷ O | (ii) |
+|---|---|---|---|---|---|---|---|
+| `b72fe6f5` | 0,5430 | 0,4483 | 0,0947 | sim | 0,4413 | 0,9359 | 0,5280 |
+| `2203229e` | 0,7200 | 0,6011 | 0,1189 | sim | 0,4709 | 0,9315 | 0,7132 |
+| `1f82d1e4` | 0,8698 | 0,8313 | 0,0385 | não | — | 0,9893 | 0,8662 |
+| `07a13391` | 0,7913 | 0,7369 | 0,0544 | sim | 0,6106 | 0,9768 | 0,7875 |
+| `8abfe7af` | 0,6468 | 0,5975 | 0,0493 | não | — | 0,9893 | 0,6392 |
+| `82285827` | 0,5618 | 0,4399 | 0,1219 | sim | 0,6900 | 0,9398 | 0,5618 |
+| `03d9672a` | 0,5822 | 0,5572 | 0,0250 | não | — | 0,9482 | 0,5794 |
+| `2b1d4910` | 0,8334 | 0,7618 | 0,0716 | sim | 1,0168 | 0,9708 | 0,8272 |
+
+Cinco das oito clínicas são elegíveis, três ou mais, e a massa é avaliada. Com cinco elegíveis,
+⌈0,5⌉ = 1, e o p10 da captura é a menor delas: 0,4413, na `b72fe6f5`, abaixo do corte de 0,50. O
+"não perder" também reprova, com 0,9664, na `03d9672a`. Pelo item 1 do 0023, a v0.4 é
+**reprovada** na massa 202, nas duas medidas.
+
+Das cinco elegíveis, duas ficam abaixo de 0,50, a `b72fe6f5` e a `2203229e`, e três acima, a
+`07a13391`, a `82285827` e a `2b1d4910`. Na `2b1d4910`, a captura passa de 1: M − B é maior que o
+O − P esperado da massa. Como no 0023, isso é ruído ou diferença de serviço, numa medição contra
+um valor esperado, e não é corrigido.
+
+**Não servida.** A condição do item 8 também reprova, com 0,9511, na `82285827`. Pelo item 7, o
+padrão continua `rule`, e o código do modelo treinado fica no repositório, desligado. A v0.4 é a
+segunda das três tentativas do 0023.
+
+**Comparação, sem decisão.** A v0.3 e a v0.2 na mesma massa, com M da linha `rule-0.3` e B do
+build `v3`, para a v0.3, e M e B do relatório do build `v2`, para a v0.2. Nenhuma das duas é
+julgada aqui. Valores calculados:
+
+| Clínica | Captura v0.3 | Captura v0.2 | M ÷ O v0.3 | M ÷ O v0.2 |
+|---|---|---|---|---|
+| `b72fe6f5` | 0,3769 | 0,1953 | 0,9246 | 0,8930 |
+| `2203229e` | 0,5155 | 0,1564 | 0,9389 | 0,8795 |
+| `1f82d1e4` | — | — | 0,9961 | 0,9859 |
+| `07a13391` | 0,5922 | 0,6106 | 0,9755 | 0,9768 |
+| `8abfe7af` | — | — | 0,9754 | 0,9437 |
+| `82285827` | 0,9131 | 0,7794 | 0,9883 | 0,9593 |
+| `03d9672a` | — | — | 0,9496 | 0,9702 |
+| `2b1d4910` | 0,9149 | 0,8743 | 0,9620 | 0,9585 |
+
+O p10 da captura é 0,3769, na `b72fe6f5`, para a v0.3, e 0,1564, na `2203229e`, para a v0.2.
+Como leitura, e sem decisão nenhuma: das três versões medidas na massa 202, a v0.4 tem a maior
+captura no p10, com 0,4413, e ainda assim abaixo do corte.
+
+#### Viés por faixa etária
+
+Pelo item 11, sobre as linhas "hit@3 na faixa" do relatório do modelo treinado, com as seis faixas
+de `ML_AGE_BANDS` e "sem idade". O relatório não traz linha de unidade fora das faixas: em cada
+clínica, as unidades e os acertos das sete categorias somam o total dela. Todas as 56 células
+(clínica, faixa) têm 30 unidades ou mais, a menor com 39, na `2203229e`, em 65+, e todas contam.
+Toda faixa tem as 8 clínicas, mais que as três do item 11, e nenhuma fica sem leitura. "Abaixo" é o
+hit@3 do modelo menor que o da popularidade, pelos acertos; o empate não conta como abaixo. As
+contagens são calculadas sobre o relatório.
+
+| Faixa | Clínicas em que a célula conta | Abaixo da popularidade | Empates | Metade ou mais? |
+|---|---|---|---|---|
+| 18-24 | 8 | 0 | 1 (`1f82d1e4`) | não |
+| 25-34 | 8 | 3 (`07a13391`, `8abfe7af`, `03d9672a`) | 1 (`1f82d1e4`) | não |
+| 35-44 | 8 | 1 (`b72fe6f5`) | 1 (`2203229e`) | não |
+| 45-54 | 8 | 2 (`82285827`, `03d9672a`) | 0 | não |
+| 55-64 | 8 | 1 (`03d9672a`) | 0 | não |
+| 65+ | 8 | 1 (`1f82d1e4`) | 1 (`03d9672a`) | não |
+| sem idade | 8 | 2 (`8abfe7af`, `03d9672a`) | 0 | não |
+
+As células abaixo da popularidade, copiadas do relatório, com a v0.3 ao lado:
+
+| Faixa | Clínica | Modelo | v0.3 | Popularidade |
+|---|---|---|---|---|
+| 25-34 | `07a13391` | 0,8125 (156/192) | 0,8125 (156/192) | 0,8177 (157/192) |
+| 25-34 | `8abfe7af` | 0,6465 (214/331) | 0,6465 (214/331) | 0,6556 (217/331) |
+| 25-34 | `03d9672a` | 0,5931 (137/231) | 0,5801 (134/231) | 0,6407 (148/231) |
+| 35-44 | `b72fe6f5` | 0,4438 (158/356) | 0,4691 (167/356) | 0,4831 (172/356) |
+| 45-54 | `82285827` | 0,4701 (110/234) | 0,4957 (116/234) | 0,4744 (111/234) |
+| 45-54 | `03d9672a` | 0,5133 (135/263) | 0,5209 (137/263) | 0,5551 (146/263) |
+| 55-64 | `03d9672a` | 0,5163 (79/153) | 0,5425 (83/153) | 0,5948 (91/153) |
+| 65+ | `1f82d1e4` | 0,8837 (38/43) | 0,8837 (38/43) | 0,9070 (39/43) |
+| sem idade | `8abfe7af` | 0,6226 (99/159) | 0,6730 (107/159) | 0,6415 (102/159) |
+| sem idade | `03d9672a` | 0,5839 (94/161) | 0,5963 (96/161) | 0,5901 (95/161) |
+
+**Nenhuma faixa é sistematicamente prejudicada** pela regra do item 11. A que mais se aproxima é
+25-34, abaixo da popularidade em 3 das 8 clínicas, menos que a metade. A conclusão vale pela letra
+do item 11, em que o empate não é "abaixo". Com o empate da `1f82d1e4` contado como abaixo, a 25-34
+chegaria a 4 de 8, metade, e seria sistematicamente prejudicada. A sensibilidade fica registrada
+aqui; pelo item 5 do 0023, ela não entra no desenho da v0.5. A v0.4 não é servida, e o recuo por
+faixa que o item 11 prevê para a versão servida não se aplica.
+
+#### A propensão
+
+A propensão por faixa continua estatística descritiva, pelo item 10. Nesta tentativa ela não foi
+treinada nem medida de outro jeito, e nada no resultado acima muda isso: ela segue como o baseline
+do critério do 0023 e como a frase descritiva do painel.
