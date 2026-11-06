@@ -10,8 +10,9 @@ citado, não repetido.
 ## Quando roda
 
 O workflow não escuta push: escuta o **término do CI** (`workflow_run` do workflow `CI`, na `main`) e
-só segue quando esse CI terminou com sucesso e foi disparado por push. CI de pull request, CI que
-falhou e CI cancelado não publicam nada.
+só segue quando esse CI terminou com sucesso, foi disparado por push e rodou neste repositório. CI de
+pull request, CI que falhou, CI cancelado e CI de fork não publicam nada: o fork fica de fora porque o
+checkout levaria o commit dele para o job que tem os segredos de produção.
 
 O cancelado importa porque o CI tem `cancel-in-progress: true` por ref: dois pushes seguidos na `main`
 cancelam o CI do primeiro, que termina como `cancelled` e não dispara deploy. Quem publica é o CI do
@@ -75,6 +76,7 @@ O que muda em relação ao `.env.example`:
 | `ML_FEATURE_STORE_URL` | `http://nginx:8080/api/internal/feature-store`: o listener interno do nginx da pilha. A feature store do backend não tem caminho pelo host público. |
 | `ML_FEATURE_STORE_TOKEN` | o mesmo `ML_FEATURE_STORE_TOKEN` do `.env` do backend. |
 | `ML_SERVICE_TOKEN` | inclui o `ML_SERVICE_TOKEN` do `.env` do backend, que é quem chama o serviço. |
+| `ML_SENTRY_DSN` | o DSN do projeto do serviço no Sentry. Vazio, nenhum evento é enviado, pelo ADR [0027](../adr/0027-sentry-no-servico-de-ml.md). |
 
 As demais podem ficar fora: o padrão do `Settings` é o valor de produção. Os valores não moram neste
 repositório; a geração e a rotação do `ML_SERVICE_TOKEN` estão no `README.md`.

@@ -455,3 +455,28 @@ def test_retry_after_acima_do_teto_sai_com_1_sem_esperar_e_com_a_mensagem_do_tet
     ultima = erro_padrao.rstrip("\n").splitlines()[-1]
     assert CLINICA_A in ultima
     assert "teto de 300 s" in ultima
+
+
+def test_ajuda_imprime_o_uso_so_na_saida_padrao() -> None:
+    fonte = fonte_com({CLINICA_A: lote(unidades_com_acertos(3, 6))})
+
+    codigo, saida, erro = executar(fonte, "--help")
+
+    assert codigo == 0
+    assert saida.startswith("usage: python -m app.evaluation")
+    assert "--feature-date AAAA-MM-DD" in saida
+    assert erro == ""
+
+
+def test_argumento_invalido_traz_a_mensagem_do_argparse_so_no_erro() -> None:
+    fonte = fonte_com({CLINICA_A: lote(unidades_com_acertos(3, 6))})
+
+    codigo, saida, erro = executar(fonte, "--feature-date", "20260418", "--tenant-id", CLINICA_A)
+
+    assert codigo == 2
+    assert saida == ""
+    assert erro.startswith("usage: python -m app.evaluation")
+    assert (
+        "python -m app.evaluation: error: argument --feature-date: "
+        "data fora do formato AAAA-MM-DD: '20260418'"
+    ) in erro

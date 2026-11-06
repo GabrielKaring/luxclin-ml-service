@@ -1,5 +1,6 @@
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
@@ -27,6 +28,11 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     environment: str = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    # Vazio desliga o Sentry: sem DSN, nenhum evento sai do processo.
+    sentry_dsn: str = ""
+    # Vazio deixa a release com a detecção do próprio SDK.
+    release: str = ""
+    traces_sample_rate: float = Field(default=0.2, ge=0, le=1)
     # O serviço nunca fala com o banco transacional do Laravel;
     # os dados chegam pela feature store / API interna.
     feature_store_url: str = "http://localhost:8000/api/internal/feature-store"
@@ -46,6 +52,9 @@ class Settings(BaseSettings):
     # sem `min_age` sai da lista, pela regra 3 do ADR 0017.
     propensity_clinical_filter_enabled: bool = False
     next_procedure_min_support: int = Field(default=20, gt=0)
+    # A regra v0.3 até a medição aprovar o modelo treinado (ADR 0025, item 7).
+    next_procedure_served_model: Literal["rule", "trained"] = "rule"
+    next_procedure_model_dir: Path = Path("artifacts/next-procedure")
     age_bands: Annotated[list[AgeBand], NoDecode] = Field(
         default_factory=lambda: parse_age_bands(DEFAULT_AGE_BANDS), min_length=1
     )

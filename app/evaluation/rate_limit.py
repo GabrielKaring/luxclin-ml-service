@@ -9,6 +9,7 @@ from app.models.features import FeatureSnapshot
 from app.models.next_procedure import ProcedureSequenceSnapshot
 from app.models.propensity import AgeBandPropensitySnapshot
 from app.services.next_procedure_evaluation import EvaluationSource
+from app.services.next_procedure_service import AggregateSource
 
 logger = logging.getLogger(__name__)
 
@@ -37,13 +38,73 @@ class RetryAfterAboveCeilingError(RuntimeError):
         self.ceiling_seconds = ceiling_seconds
 
 
-class RateLimitRetryingSource:
+def rate_limit_failure_reason(
+    exc: RateLimitRetriesExhaustedError | RetryAfterAboveCeilingError,
+) -> str:
+    """Explica por que a chamada desistiu do limite de taxa, sem repetir o que a fonte devolveu."""
+    if isinstance(exc, RetryAfterAboveCeilingError):
+        return (
+            "a feature store respondeu com o limite de taxa (429) e pediu para esperar mais que o "
+            f"teto de {exc.ceiling_seconds} s."
+        )
+    if exc.max_retries == 0:
+        return (
+            "a feature store respondeu com o limite de taxa (429), e as novas tentativas estão "
+            "desligadas por --rate-limit-retries 0."
+        )
+    retries = "1 nova tentativa" if exc.max_retries == 1 else f"{exc.max_retries} novas tentativas"
+    return (
+        "a feature store seguiu respondendo com o limite de taxa (429) depois de "
+        f"{retries} da mesma chamada."
+    )
+
+
+class RateLimitRetryingAggregateSource:
+    """Repete a busca de agregado que a feature store recusou pelo limite de taxa."""
+
+    def __init__(self, source: AggregateSource, *, max_retries: int, sleep: Sleep) -> None:
+        self._aggregate_source = source
+        self._max_retries = max_retries
+        self._sleep = sleep
+
+    async def fetch_procedure_sequences(
+        self,
+        *,
+        tenant_id: str,
+        procedure_id: str,
+        age_band: str | None,
+        feature_date: date | None,
+    ) -> ProcedureSequenceSnapshot | None:
+        return await self._retrying(
+            tenant_id,
+            lambda: self._aggregate_source.fetch_procedure_sequences(
+                tenant_id=tenant_id,
+                procedure_id=procedure_id,
+                age_band=age_band,
+                feature_date=feature_date,
+            ),
+        )
+
+    async def fetch_age_band_propensity(
+        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
+    ) -> AgeBandPropensitySnapshot | None:
+        return await self._retrying(
+            tenant_id,
+            lambda: self._aggregate_source.fetch_age_band_propensity(
+                tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
+            ),
+        )
+
+    async def _retrying(self, tenant_id: str, call: Callable[[], Awaitable[_ResultT]]) -> _ResultT:
+        return await _retrying(tenant_id, call, max_retries=self._max_retries, sleep=self._sleep)
+
+
+class RateLimitRetryingSource(RateLimitRetryingAggregateSource):
     """Repete a chamada que a feature store recusou pelo limite de taxa, depois do Retry-After."""
 
     def __init__(self, source: EvaluationSource, *, max_retries: int, sleep: Sleep) -> None:
+        super().__init__(source, max_retries=max_retries, sleep=sleep)
         self._source = source
-        self._max_retries = max_retries
-        self._sleep = sleep
 
     async def fetch_evaluation_units(
         self, *, tenant_id: str, feature_date: date
@@ -65,55 +126,30 @@ class RateLimitRetryingSource:
             ),
         )
 
-    async def fetch_procedure_sequences(
-        self,
-        *,
-        tenant_id: str,
-        procedure_id: str,
-        age_band: str | None,
-        feature_date: date | None,
-    ) -> ProcedureSequenceSnapshot | None:
-        return await self._retrying(
-            tenant_id,
-            lambda: self._source.fetch_procedure_sequences(
-                tenant_id=tenant_id,
-                procedure_id=procedure_id,
-                age_band=age_band,
-                feature_date=feature_date,
-            ),
-        )
 
-    async def fetch_age_band_propensity(
-        self, *, tenant_id: str, age_band: str | None, feature_date: date | None
-    ) -> AgeBandPropensitySnapshot | None:
-        return await self._retrying(
-            tenant_id,
-            lambda: self._source.fetch_age_band_propensity(
-                tenant_id=tenant_id, age_band=age_band, feature_date=feature_date
-            ),
-        )
-
-    async def _retrying(self, tenant_id: str, call: Callable[[], Awaitable[_ResultT]]) -> _ResultT:
-        retry = 0
-        while True:
-            try:
-                return await call()
-            except FeatureStoreRateLimitedError as exc:
-                retry += 1
-                if retry > self._max_retries:
-                    raise RateLimitRetriesExhaustedError(self._max_retries) from exc
-                wait = _wait_seconds(exc)
-                if wait > MAX_RETRY_AFTER_SECONDS:
-                    raise RetryAfterAboveCeilingError(MAX_RETRY_AFTER_SECONDS) from exc
-                logger.warning(
-                    "Feature store limitou a taxa: aguardando %d s antes da nova tentativa "
-                    "%d de %d.",
-                    wait,
-                    retry,
-                    self._max_retries,
-                    extra={"tenant_id": tenant_id},
-                )
-                await self._sleep(wait)
+async def _retrying(
+    tenant_id: str, call: Callable[[], Awaitable[_ResultT]], *, max_retries: int, sleep: Sleep
+) -> _ResultT:
+    """Chama de novo depois do Retry-After, até `max_retries` vezes e sem passar do teto."""
+    retry = 0
+    while True:
+        try:
+            return await call()
+        except FeatureStoreRateLimitedError as exc:
+            retry += 1
+            if retry > max_retries:
+                raise RateLimitRetriesExhaustedError(max_retries) from exc
+            wait = _wait_seconds(exc)
+            if wait > MAX_RETRY_AFTER_SECONDS:
+                raise RetryAfterAboveCeilingError(MAX_RETRY_AFTER_SECONDS) from exc
+            logger.warning(
+                "Feature store limitou a taxa: aguardando %d s antes da nova tentativa %d de %d.",
+                wait,
+                retry,
+                max_retries,
+                extra={"tenant_id": tenant_id},
+            )
+            await sleep(wait)
 
 
 def _wait_seconds(exc: FeatureStoreRateLimitedError) -> int:

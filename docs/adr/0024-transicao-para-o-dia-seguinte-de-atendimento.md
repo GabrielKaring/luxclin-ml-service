@@ -263,7 +263,7 @@ intervalo p25–p75.
 - `MODEL_VERSION` passa a `age-band-sequence-0.3.0`, em `app/services/next_procedure_service.py`;
 - a recusa do agregado com `feature_version` diferente de `v3`, pelo item 3;
 - a frase da evidência, pelo item 5, em `_evidence_for`;
-- as limitações que o relatório da avaliação imprime, em `app/evaluation/__init__.py:70`: o trecho
+- as limitações que o relatório da avaliação imprime, em `app/evaluation/__init__.py:92`: o trecho
   "regra da primeira X da coorte aplicada à última X da unidade" fica falso, porque a coorte passa
   a contar toda ocorrência de X. No lugar dele entram as duas limitações da contagem nova: a coorte
   só tem quem voltou até T, e o teto de 180 dias conta a partir de X, e não de T. A referência ao
@@ -271,7 +271,7 @@ intervalo p25–p75.
 - a docstring de `ProcedureTransition`, em `app/models/next_procedure.py:13-17`, que descreve o
   `patients_count` "dentro do horizonte", o `band_count` "depois do primeiro atendimento" e os
   dias "entre a primeira X e a primeira Y seguinte". Ela passa a descrever as contagens do item 2;
-- a docstring de `_lift`, em `app/services/next_procedure_service.py:449`, que compara com "a
+- a docstring de `_lift`, em `app/services/next_procedure_service.py:526`, que compara com "a
   chance de qualquer paciente da faixa fazer Y": passa a ser a de ter Y no atendimento seguinte a
   um dia qualquer;
 - o README, nas linhas 168 a 176: a versão `age-band-sequence-0.2.0`, a `confidence` como "a
