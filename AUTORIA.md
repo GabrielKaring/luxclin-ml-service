@@ -15,31 +15,27 @@ copiadas para dentro do repositório; elas estão listadas, com versão e licen�
 
 ## Uso de assistente de IA
 
-O desenvolvimento usou um assistente de IA, o Claude Code, conduzido pelo plugin luxclin, que organiza
-cada tarefa em etapas: entrada do card, plano, implementação em partes pequenas, revisão e testes, e
-fechamento.
+O desenvolvimento usa o Claude Code, assistente de programação da Anthropic, conduzido por um conjunto de agentes e travas mantido pelo autor (o processo está em [docs/metodologia.md](https://github.com/GabrielKaring/luxclin-backend/blob/main/docs/metodologia.md), no repositório do backend).
 
-O que o assistente fez:
+**O que o assistente faz:**
 
-- rascunhou o plano de cada tarefa a partir do card, para o autor revisar e aprovar;
-- escreveu o rascunho do código, dos testes e da documentação de cada parte da tarefa;
-- rodou a revisão e o QA automáticos sobre cada parte, apontando defeitos e lacunas de teste antes de
-  qualquer commit.
+- lê o card e o código e monta o plano da tarefa, com os checkpoints;
+- escreve o código de produção e os testes, em agentes separados;
+- revisa o diff e roda os testes, em agentes que dão o veredito de cada checkpoint;
+- sugere a mensagem de commit;
+- abre o PR e redige a descrição quando o autor pede.
 
-O que ficou com o autor:
+**O que fica com o autor:**
 
-- o card e os critérios de aceite de cada tarefa;
-- a aprovação do plano antes de qualquer linha de código;
-- as decisões de produto e de arquitetura, registradas nos ADRs em [docs/adr/](docs/adr/);
-- a leitura do diff de cada parte antes de aceitá-la;
-- todos os commits, os pull requests e os merges.
+- escrever e aprovar o card no Jira e os critérios de aceite;
+- aprovar o plano antes de qualquer código;
+- decidir produto, escopo e exceções, inclusive quando o assistente para com uma pergunta;
+- revisar o diff de cada checkpoint;
+- fazer todo commit e push, decidir quando abrir o PR e fazer o merge.
 
-O assistente não commita, não abre pull request e não faz merge. O autor responde por cada decisão e por
-cada linha deste repositório, inclusive pelas que o assistente rascunhou.
+O assistente não roda git de escrita. O autor responde por cada linha deste repositório.
 
-O processo completo, com as etapas, os papéis e o que cada etapa produz, está descrito na
-[metodologia de desenvolvimento](https://github.com/GabrielKaring/luxclin-backend/blob/main/docs/metodologia.md),
-mantida no repositório do backend.
+Os commits não levam marca de coautoria do assistente, por regra do próprio processo: esta seção é o lugar onde o uso é declarado.
 
 ## Licença
 
